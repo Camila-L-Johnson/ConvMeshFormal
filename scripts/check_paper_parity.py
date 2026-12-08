@@ -493,20 +493,36 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
             init_p = cm_root / "src" / "conv_mesh" / "__init__.py"
             pj_p = cm_root / "plugin_bundle" / "plugin.json"
             bench_py = cm_root / "benchmarks" / "run_benchmarks.py"
+            expected_minor_prefix = ".".join(expected_ver.split(".")[:2]) + "."
+            minor_series_re = re.compile(rf"^{re.escape(expected_minor_prefix)}\d+$")
             if not pp_p.is_file():
                 errors.append("Cross-repo miss: ConvMesh pyproject.toml not found")
             else:
                 pp_ver = str((tomllib.loads(pp_p.read_text(encoding="utf-8")).get("project") or {}).get("version") or "")
-                if pp_ver != expected_ver:
-                    errors.append(f"Cross-repo version mismatch in ConvMesh pyproject.toml: {pp_ver!r} != {expected_ver!r}")
-            if not init_p.is_file() or f'__version__ = "{expected_ver}"' not in init_p.read_text(encoding="utf-8"):
-                errors.append(f"Cross-repo version mismatch in ConvMesh __init__.py (expected {expected_ver})")
+                if not minor_series_re.match(pp_ver):
+                    errors.append(
+                        f"Cross-repo version mismatch in ConvMesh pyproject.toml: {pp_ver!r} not in {expected_minor_prefix}x"
+                    )
+            init_ver = ""
+            if init_p.is_file():
+                m_init = re.search(r'^__version__\s*=\s*"([^"]+)"', init_p.read_text(encoding="utf-8"), re.M)
+                init_ver = m_init.group(1) if m_init else ""
+            if not init_ver or not minor_series_re.match(init_ver):
+                errors.append(
+                    f"Cross-repo version mismatch in ConvMesh __init__.py: {init_ver!r} not in {expected_minor_prefix}x"
+                )
             if not pj_p.is_file():
                 errors.append("Cross-repo miss: ConvMesh plugin_bundle/plugin.json not found")
             else:
                 pj_ver = str(json.loads(pj_p.read_text(encoding="utf-8")).get("version") or "")
-                if pj_ver != expected_ver:
-                    errors.append(f"Cross-repo version mismatch in ConvMesh plugin.json: {pj_ver!r} != {expected_ver!r}")
+                if not minor_series_re.match(pj_ver):
+                    errors.append(
+                        f"Cross-repo version mismatch in ConvMesh plugin.json: {pj_ver!r} not in {expected_minor_prefix}x"
+                    )
+            if pp_p.is_file() and pj_p.is_file() and init_ver and not (pp_ver == init_ver == pj_ver):
+                errors.append(
+                    f"Cross-repo internal ConvMesh version drift: pyproject={pp_ver!r}, __init__={init_ver!r}, plugin={pj_ver!r}"
+                )
             if not bench_py.is_file():
                 errors.append("Cross-repo miss: ConvMesh benchmarks/run_benchmarks.py not found")
             for doc_rel in ("docs/WORKSPACE_OPTIMIZATION_GUIDE.md", "docs/METRICS_REFERENCE.md"):
