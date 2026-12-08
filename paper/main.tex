@@ -298,7 +298,7 @@ Each theorem below starts with a plain-language takeaway explaining what it prot
 \emph{Plain-language takeaway: A slow or frozen agent can never overwrite a newer agent's work, foreign callers cannot steal another owner's lease, and live processes plus in-transaction digests stay fenced.} (Mechanized as Lean Thms.~2, 2b, and 3: \leanid{thm2\_fencing\_token\_monotonic\_invalidation}, \leanid{thm2b\_in\_tx\_occ\_and\_fenced\_manifest\_release}, and \leanid{thm3\_live\_pid\_release\_protection}.)
 \begin{enumerate}
   \item Along any reachable execution $s_0 \to^* s \to^* s'$ starting from \code{StoreFenceInv s0} (including sibling \code{tickGlobalFence} steps), both shared \code{global\_fence} and per-resource \code{resourceFence} advance monotonically; once $\mathrm{tok}_{\mathrm{stale}} < \mathrm{resourceFence}(s)$, \code{occWriteAdmitted} returns \code{false} in every subsequent reachable state $s'$.
-  \item Any foreign caller ($\mathrm{caller\_cid} \ne \mathrm{owner\_cid}$) is unconditionally denied (\code{externalReleaseAdmitted = false}), while a same-owner caller ($\mathrm{caller\_cid} = \mathrm{owner\_cid}$) targeting a protected live OS PID ($\mathrm{holder\_pid} \ne 0$, $\mathrm{pid\_alive} = \mathrm{true}$, and $\mathrm{protect\_same\_pid} = \mathrm{true}$ or $\mathrm{caller\_pid} \ne \mathrm{holder\_pid}$) succeeds if and only if $\mathrm{force\_live\_pid} = \mathrm{true}$, $0 < \mathrm{presented\_tok}$, and $\mathrm{presented\_tok} = \mathrm{lease\_tok}$.
+  \item Any foreign caller ($\mathrm{caller\_cid} \ne \mathrm{owner\_cid}$) is unconditionally denied (\code{external\allowbreak Release\allowbreak Admitted = false}), while a same-owner caller ($\mathrm{caller\_cid} = \mathrm{owner\_cid}$) targeting a protected live OS PID ($\mathrm{holder\_pid} \ne 0$, $\mathrm{pid\_alive} = \mathrm{true}$, and $\mathrm{protect\_same\_pid} = \mathrm{true}$ or $\mathrm{caller\_pid} \ne \mathrm{holder\_pid}$) succeeds iff $\mathrm{force\_live\_pid} = \mathrm{true}$, $0 < \mathrm{presented\_tok}$, and $\mathrm{presented\_tok} = \mathrm{lease\_tok}$.
   \item Inside \code{BEGIN IMMEDIATE}, any non-zero \code{expected\_sha} mismatching \code{tx\_disk\_sha} causes \code{claimManifestInTx} to return \code{false}, any stale positive token $0 < t < l.\mathrm{fencing\_token}$ causes \code{releaseManifestFenced} to return \code{false}, and \code{refreshManifestExpiry} never shortens $l.\mathrm{expires\_ns}$.
 \end{enumerate}
 \end{theorem}
@@ -365,7 +365,7 @@ As an independent second check, \code{diagnostics/\allowbreak z3\_smt\_crosschec
 \caption{Bijective Rosetta Stone mapping paper theorems to standalone zero-Mathlib \textsc{Lean 4} \texttt{v4.30.0} modules (2,536 domain LOC + 153 LOC \texttt{AxiomCheck.lean} = 2,689 combined LOC) and 19 Z3 5.1.0 dual-query audits (57 queries, up to $k=4$ BMC).}
 \label{tab:rosetta}
 \scriptsize
-\begin{tabular}{@{}L{4.5cm}rL{6.1cm}L{2.5cm}@{}}
+\begin{tabular}{@{}L{4.8cm}rL{5.8cm}L{2.5cm}@{}}
 \toprule
 Lean 4 Module & LOC & Audited Primary Declarations (23/23) & Z3 Audit Mirror \\
 \midrule
@@ -433,7 +433,7 @@ Benchmark Axis & Metric & \cmesh{} (Measured) & Executed Baseline / Control \\
 \addlinespace[2pt]
 3. Hook Byte Hygiene (20 turns) & Quiet turns; turn-level hook bytes (Thm.~\ref{thm:kv}) & \textbf{95.0\%} quiet (128\,B / 32.0 est.\ tokens; 1 unread-once ask) & \textbf{0.0\%} quiet (3,890\,B / 972.5 est.\ tokens executed; \textbf{96.71\%} cut) \\
 \addlinespace[2pt]
-4. Fault Injection (VRAM leak) & Cascading jobs blocked; clean recovery & \textbf{8/8} blocked (\textbf{100.0\%}); premature clear rejected; clean recovery \texttt{true} & \textbf{0/8} blocked (\textbf{0.0\%} executed \texttt{NeutralHealthProvider}) \\
+4. Fault Injection (VRAM leak) & Cascading jobs blocked; clean recovery & \textbf{8/8} blocked (\textbf{100.0\%}); premature clear rejected; clean recovery \texttt{true} & \textbf{0/8} blocked (\textbf{0.0\%} executed \code{Neutral\allowbreak Health\allowbreak Provider}) \\
 \bottomrule
 \end{tabular}
 \end{table}

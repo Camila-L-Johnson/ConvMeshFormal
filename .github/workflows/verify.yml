@@ -40,9 +40,9 @@ jobs:
           lake build
           OUT=$(lake env lean -DwarningAsError=true ConvMeshSpec/AxiomCheck.lean)
           echo "$OUT"
-          echo "$OUT" | grep -Fq "AXIOM AUDIT PASSED: 14/14 primary declarations + 353 elaborated ConvMeshSpec .thmInfo constants + 484 .defnInfo constants + 29 .recInfo constants verified strictly within [propext, Classical.choice, Quot.sound]."
+          echo "$OUT" | grep -Fq "AXIOM AUDIT PASSED: 23/23 primary declarations + 533 elaborated ConvMeshSpec .thmInfo constants + 693 .defnInfo constants + 41 .recInfo constants verified strictly within [propext, Classical.choice, Quot.sound]."
 
-      - name: Run 7-vector hostile axiom negative injection suite
+      - name: Run 9-vector hostile axiom negative injection and mutation-kill suite
         run: python3 scripts/run_axiom_negative_tests.py
 
   z3-figures-blueprint-parity:
@@ -60,7 +60,7 @@ jobs:
       - name: Install hash-locked CI verification dependencies
         run: python -m pip install --no-cache-dir --require-hashes -r requirements-ci.txt
 
-      - name: Run 12-audit Z3 SMT cross-checks (normal and -O) and assert zero diff
+      - name: Run 19-audit Z3 SMT cross-checks (normal and -O) and assert zero diff
         shell: bash
         run: |
           set -euo pipefail
