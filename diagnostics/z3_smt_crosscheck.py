@@ -487,13 +487,13 @@ def audit_10_thm10_zero_gossip_prefix_cache_invariance() -> Dict[str, Any]:
     T, U, preserved = z3.Ints("T U preserved")
 
     active_turn = z3.Or(unread_turn > 0, conflict)
-    turn_bytes = z3.If(gossip_on, gossip_bytes, 0) + z3.If(active_turn, notice_bytes, 0)
+    turn_bytes = z3.If(gossip_on, gossip_bytes, z3.If(active_turn, notice_bytes, 0))
     total_zero_gossip = U * notice_bytes
-    total_with_gossip = T * gossip_bytes + U * notice_bytes
+    total_with_gossip = T * gossip_bytes
 
     s_safe = _new_solver()
     s_safe.add(
-        gossip_bytes > 0, notice_bytes >= 0,
+        gossip_bytes > 0, notice_bytes >= 0, notice_bytes <= gossip_bytes,
         T >= 0, U >= 0, U <= T, preserved == T - U,
         z3.Or(
             z3.And(z3.Not(gossip_on), unread_turn == 0, z3.Not(conflict), turn_bytes != 0),
@@ -508,7 +508,8 @@ def audit_10_thm10_zero_gossip_prefix_cache_invariance() -> Dict[str, Any]:
         z3.Not(gossip_on), unread_turn == 0, z3.Not(conflict),
         gossip_bytes == 293, notice_bytes == 128,
         T == 20, U == 1, preserved == T - U,
-        turn_bytes == 0, preserved == 19, total_zero_gossip == 128,
+        turn_bytes == 0, preserved == 19,
+        total_zero_gossip == 128, total_with_gossip == 5860,
     )
     res_wit = _check(s_wit, "sat", "Audit 10 witness")
 
@@ -572,27 +573,48 @@ def audit_12_thm11b_ast_scrub_noninterference() -> Dict[str, Any]:
         sym1 == sym2, par1 == par2,
         kind1 == kind2, sl1 == sl2, el1 == el2, dep1 == dep2,
     )
-    # Strict scrubber projects exclusively structural geometry + copied_bytes == 0
-    copied1, copied2 = z3.Ints("copied1 copied2")
-    scrub_def = z3.And(copied1 == 0, copied2 == 0)
-    scrub_eq = z3.And(
-        ext1 == ext2, eol1 == eol2,
-        sym1 == sym2, par1 == par2,
-        kind1 == kind2, sl1 == sl2, el1 == el2, dep1 == dep2,
-        copied1 == copied2, copied1 == 0,
+    # Strict scrubber projects exclusively structural geometry + copied_bytes == 0 + empty identifier
+    ScrubbedTrace = z3.Datatype("ScrubbedTrace")
+    ScrubbedTrace.declare(
+        "mk_scrub",
+        ("ext", z3.IntSort()),
+        ("eol", z3.IntSort()),
+        ("copied", z3.IntSort()),
+        ("sym", z3.IntSort()),
+        ("par", z3.IntSort()),
+        ("kind", z3.IntSort()),
+        ("sl", z3.IntSort()),
+        ("el", z3.IntSort()),
+        ("dep", z3.IntSort()),
+        ("leaked_ident", z3.StringSort()),
     )
+    ScrubbedTraceSort = ScrubbedTrace.create()
+
+    def scrub_strict(ext, eol, sym, par, kind, sl, el, dep):
+        return ScrubbedTraceSort.mk_scrub(
+            ext, eol, z3.IntVal(0), sym, par, kind, sl, el, dep, z3.StringVal("")
+        )
+
+    def scrub_leaky(ext, eol, sym, par, kind, sl, el, dep, ident, body):
+        return ScrubbedTraceSort.mk_scrub(
+            ext, eol, z3.Length(body), sym, par, kind, sl, el, dep, ident
+        )
+
+    out1 = scrub_strict(ext1, eol1, sym1, par1, kind1, sl1, el1, dep1)
+    out2 = scrub_strict(ext2, eol2, sym2, par2, kind2, sl2, el2, dep2)
 
     s_safe = _new_solver()
     s_safe.add(
-        same_geom, scrub_def,
+        same_geom,
         path1 != path2, user1 != user2, body1 != body2, ident1 != ident2,
-        z3.Not(scrub_eq),
+        z3.Or(out1 != out2, ScrubbedTraceSort.copied(out1) != 0),
     )
     res_safe = _check(s_safe, "unsat", "Audit 12 safety")
 
     s_wit = _new_solver()
     s_wit.add(
-        same_geom, scrub_def, scrub_eq,
+        same_geom,
+        out1 == out2, ScrubbedTraceSort.copied(out1) == 0,
         path1 == z3.StringVal("/srv/demo/corp/billing_secret.py"),
         path2 == z3.StringVal("/tmp/demo/public_demo.py"),
         user1 == z3.StringVal("acct_alpha"),
@@ -605,10 +627,11 @@ def audit_12_thm11b_ast_scrub_noninterference() -> Dict[str, Any]:
     )
     res_wit = _check(s_wit, "sat", "Audit 12 witness")
 
-    # Guard removal: leaking raw identifier into scrubbed trace breaks non-interference
-    leaky_scrub_eq = z3.And(scrub_eq, ident1 == ident2)
+    # Guard removal: omitting identifier/body redaction breaks non-interference for identical geometry
+    leaky_out1 = scrub_leaky(ext1, eol1, sym1, par1, kind1, sl1, el1, dep1, ident1, body1)
+    leaky_out2 = scrub_leaky(ext2, eol2, sym2, par2, kind2, sl2, el2, dep2, ident2, body2)
     s_mut = _new_solver()
-    s_mut.add(same_geom, ident1 != ident2, z3.Not(leaky_scrub_eq))
+    s_mut.add(same_geom, ident1 != ident2, leaky_out1 != leaky_out2)
     res_mut = _check(s_mut, "sat", "Audit 12 guard-removal")
 
     return {

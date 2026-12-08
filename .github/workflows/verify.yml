@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,26 +13,41 @@ permissions:
 jobs:
   lean4-and-axiom-audit:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Install elan and Lean 4 v4.30.0
+      - name: Install hash-verified elan v4.5.0 and Lean 4 v4.30.0
+        shell: bash
         run: |
-          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.30.0
+          set -euo pipefail
+          ELAN_VER="v4.5.0"
+          ELAN_SHA="797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4"
+          ELAN_URL="https://github.com/leanprover/elan/releases/download/${ELAN_VER}/elan-x86_64-unknown-linux-gnu.tar.gz"
+          curl --proto '=https' --tlsv1.2 -sSfL "$ELAN_URL" -o "$RUNNER_TEMP/elan.tar.gz"
+          echo "${ELAN_SHA}  ${RUNNER_TEMP}/elan.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/elan-extract"
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP/elan-extract"
+          "$RUNNER_TEMP/elan-extract/elan-init" -y --default-toolchain leanprover/lean4:v4.30.0
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Build ConvMeshSpec and verify AxiomCheck (-DwarningAsError=true)
         working-directory: lean4
+        shell: bash
         run: |
+          set -euo pipefail
           lake build
-          lake env lean -DwarningAsError=true ConvMeshSpec/AxiomCheck.lean
+          OUT=$(lake env lean -DwarningAsError=true ConvMeshSpec/AxiomCheck.lean)
+          echo "$OUT"
+          echo "$OUT" | grep -Fq "AXIOM AUDIT PASSED: 14/14 primary declarations + 353 elaborated ConvMeshSpec .thmInfo constants + 484 .defnInfo constants + 29 .recInfo constants verified strictly within [propext, Classical.choice, Quot.sound]."
 
       - name: Run 7-vector hostile axiom negative injection suite
         run: python3 scripts/run_axiom_negative_tests.py
 
   z3-figures-blueprint-parity:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -40,48 +57,92 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install pinned CI verification dependencies
-        run: python -m pip install --no-cache-dir -r requirements-ci.txt
+      - name: Install hash-locked CI verification dependencies
+        run: python -m pip install --no-cache-dir --require-hashes -r requirements-ci.txt
 
-      - name: Run 12-audit Z3 SMT cross-checks (normal and -O)
+      - name: Run 12-audit Z3 SMT cross-checks (normal and -O) and assert zero diff
+        shell: bash
         run: |
-          python diagnostics/z3_smt_crosscheck.py --no-write
-          python -O diagnostics/z3_smt_crosscheck.py --no-write
+          set -euo pipefail
+          python diagnostics/z3_smt_crosscheck.py --no-write > "$RUNNER_TEMP/z3_live.json"
+          diff -u diagnostics/z3_crosscheck_report.json "$RUNNER_TEMP/z3_live.json"
+          python -O diagnostics/z3_smt_crosscheck.py --no-write > "$RUNNER_TEMP/z3_opt.json"
+          diff -u diagnostics/z3_crosscheck_report.json "$RUNNER_TEMP/z3_opt.json"
 
-      - name: Regenerate figures and static blueprint into isolated scratch dir
+      - name: Regenerate figures and static blueprint (-O) and assert zero diff
+        shell: bash
         run: |
-          python -O scripts/generate_figures.py --out-dir /tmp/ci_figs
-          python -O scripts/generate_blueprint.py --out-dir /tmp/ci_bp
+          set -euo pipefail
+          python -O scripts/generate_figures.py --out-dir "$RUNNER_TEMP/ci_figs"
+          python -O scripts/generate_blueprint.py --out-dir "$RUNNER_TEMP/ci_bp"
+          diff -u blueprint/index.html "$RUNNER_TEMP/ci_bp/index.html"
+          diff -u blueprint/dependency_graph.svg "$RUNNER_TEMP/ci_bp/dependency_graph.svg"
 
       - name: Run acyclic parity checker and regression test suite
         run: |
           python scripts/check_paper_parity.py
           python -O scripts/check_paper_parity.py
-          python tests/test_paper3_parity.py -v
-          python -O tests/test_paper3_parity.py -v
+          python tests/test_conv_mesh_formal_parity.py -v
+          python -O tests/test_conv_mesh_formal_parity.py -v
 
   latex-deterministic-pdf:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - name: Install TeX Live and Poppler
+      - name: Install TeX Live (with lmodern) and Poppler
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends latexmk texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-bibtex-extra poppler-utils
+          sudo apt-get install -y --no-install-recommends \
+            latexmk \
+            lmodern \
+            texlive-latex-base \
+            texlive-latex-recommended \
+            texlive-latex-extra \
+            texlive-fonts-recommended \
+            texlive-bibtex-extra \
+            poppler-utils
 
-      - name: Build 2x bit-identical PDF and verify fonts/warnings
+      - name: Build 2x bit-identical PDF and verify fonts, metadata, bbl, and warnings
         working-directory: paper
+        shell: bash
         env:
           SOURCE_DATE_EPOCH: "1704067200"
         run: |
+          set -euo pipefail
           latexmk -C
           latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex
-          cp main.pdf /tmp/pass1.pdf
+          cp main.pdf "$RUNNER_TEMP/pass1.pdf"
           latexmk -C
           latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex
-          sha256sum /tmp/pass1.pdf main.pdf
-          cmp /tmp/pass1.pdf main.pdf
-          pdffonts main.pdf
-          ! grep -E "LaTeX Warning: (Reference|Citation).*undefined|Overfull \\\\hbox" main.log
+          sha256sum "$RUNNER_TEMP/pass1.pdf" main.pdf
+          cmp "$RUNNER_TEMP/pass1.pdf" main.pdf
+          test -s main.bbl
+          if grep -Fq "???" main.bbl; then
+            echo "ERROR: Unresolved '???' entry found in main.bbl"
+            exit 1
+          fi
+          if grep -E "LaTeX Warning: (Reference|Citation).*undefined|Overfull \\\\hbox" main.log; then
+            echo "ERROR: Undefined reference/citation or Overfull hbox detected"
+            exit 1
+          fi
+          pdffonts main.pdf | tee "$RUNNER_TEMP/pdffonts.txt"
+          awk 'NR>2 && ($3=="Type 3" || $5=="no") { print "FONT_ERROR:", $0; bad=1 } END { exit bad }' "$RUNNER_TEMP/pdffonts.txt"
+          python3 - main.pdf <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          tz_leak_re = re.compile(rb"D:\d{14}[+-]\d{2}'\d{2}'")
+          raw = Path(sys.argv[1]).read_bytes()
+          if not raw.startswith(b"%PDF-"):
+              raise RuntimeError("Invalid PDF header")
+          for bad in (b"/CreationDate", b"/ModDate"):
+              if bad in raw:
+                  raise RuntimeError(f"PDF metadata leak {bad!r} found")
+          if tz_leak_re.search(raw):
+              raise RuntimeError("PDF timezone offset leak found")
+          print("PDF_METADATA_HYGIENE_OK")
+          PY

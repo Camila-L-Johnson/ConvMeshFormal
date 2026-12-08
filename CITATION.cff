@@ -6,6 +6,7 @@ license: Apache-2.0
 version: "1.1.1"
 date-released: "2026-12-08"
 repository-code: "https://github.com/Camila-L-Johnson/ConvMeshFormal"
+url: "https://camila-l-johnson.github.io/ConvMeshFormal/"
 authors:
   - family-names: "Johnson"
     given-names: "Camila L."
@@ -22,12 +23,21 @@ keywords:
   - "Git Worktrees"
   - "KV-Cache Preservation"
   - "Zero-Telemetry Privacy"
+references:
+  - type: software
+    title: "conv-mesh: Zero-Dependency Cross-IDE, Model-Agnostic Concurrency Control for Multi-Agent Coding Environments"
+    version: "1.1.1"
+    repository-code: "https://github.com/Camila-L-Johnson/ConvMesh"
+  - type: software
+    title: "SelfBoundingACICBF: Self-Bounding Adaptive Conformal Control Barrier Functions"
+    version: "1.0.0"
+    repository-code: "https://github.com/Camila-L-Johnson/SelfBoundingACICBF"
 abstract: >-
   Companion paper and zero-Mathlib Lean 4 v4.30.0 formalization (ConvMeshSpec)
   for conv-mesh v1.1.1, a pure-Python standard-library local concurrency control
   plane coordinating parallel coding agents across heterogeneous IDEs and models.
-  Mechanizes 14 primary theorems and witnesses within 26 source theorems across
-  5 domain modules (1,498 domain LOC, 1,640 combined LOC including
+  Mechanizes 14 primary theorems and witnesses within 31 source theorems across
+  5 domain modules (1,581 domain LOC, 1,723 combined LOC including
   module-provenance AxiomCheck with 7/7 negative injections blocked) backed by
   12 dual-query Z3 5.1.0 audits, 4-axis clean-room benchmarks, a static HTML5/SVG
   proof blueprint, and an acyclic parity verification harness.

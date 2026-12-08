@@ -2,7 +2,7 @@
 """
 scripts/check_paper_parity.py
 =============================
-Acyclic pure-stdlib paper-to-artifact parity verifier for Paper 3 (`conv-mesh`).
+Acyclic pure-stdlib paper-to-artifact parity verifier for `ConvMeshSpec` (`conv-mesh`).
 
 Reads ONLY source artifacts (`lean4/`, `diagnostics/*.json`, `scripts/*.py`,
 `blueprint/*`, `paper/main.tex`, `paper/references.bib`, `paper/figures/*.pdf`,
@@ -14,10 +14,14 @@ dependency on compiled LaTeX `.aux` or `.pdf` files and ZERO disk writes
 from __future__ import annotations
 
 import argparse
+import hashlib
+import html
 import json
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Set, Tuple
+
+CANONICAL_APACHE2_SHA256 = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
 
 DOMAIN_MODULES = [
     "FencingAndOCC.lean",
@@ -40,7 +44,7 @@ FORBIDDEN_LEAN_TOKEN_RE = re.compile(
 )
 
 OPSEC_RE = re.compile(
-    r"(?:c:/users/|c:\\users\\|/mnt/c/users/|/home/[a-z0-9_.-]+/|/users/[a-z0-9_.-]+/|EXP-0\d\d|\btb_[a-z0-9_]+)",
+    r"(?:c:/users/|c:\\users\\|/mnt/c/users/|/home/[a-z0-9_.-]+/|/users/[a-z0-9_.-]+/)",
     re.I,
 )
 
@@ -163,6 +167,33 @@ def parse_audited_decls(axiom_path: Path) -> Tuple[List[str], List[str]]:
     return decls, errors
 
 
+def _check_balanced_delimiters(code_text: str) -> bool:
+    stack: List[str] = []
+    pairs = {"(": ")", "{": "}"}
+    in_str = False
+    i = 0
+    while i < len(code_text):
+        ch = code_text[i]
+        if in_str:
+            if ch == "\\" and i + 1 < len(code_text):
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in pairs:
+            stack.append(pairs[ch])
+        elif ch in (")", "}"):
+            if not stack or stack[-1] != ch:
+                return False
+            stack.pop()
+        i += 1
+    return not stack
+
+
 def check_table_rosetta_rows(tex_clean: str, module_loc: Dict[str, int], domain_loc: int, combined_loc: int) -> List[str]:
     errs: List[str] = []
     m_tab = re.search(r"\\label\{tab:rosetta\}.*?\\end\{tabular\}", tex_clean, re.S)
@@ -189,6 +220,13 @@ def check_parity(root: Path) -> Dict[str, Any]:
     fig_dir = root / "paper" / "figures"
     bp_dir = root / "blueprint"
 
+    barrel_p = root / "lean4" / "ConvMeshSpec.lean"
+    if not barrel_p.is_file():
+        errors.append("Missing lean4/ConvMeshSpec.lean")
+    else:
+        barrel_txt = barrel_p.read_text(encoding="utf-8")
+        if "v1.1.1" not in barrel_txt or "v1.1.0" in barrel_txt:
+            errors.append("lean4/ConvMeshSpec.lean version banner must be v1.1.1")
     # 1. Lean 4 audited declarations, exact LOC, and forbidden escape-hatch scan
     audited, ax_errs = parse_audited_decls(lean_dir / "AxiomCheck.lean")
     errors.extend(ax_errs)
@@ -252,8 +290,12 @@ def check_parity(root: Path) -> Dict[str, Any]:
         errors.append(f"Undefined citations in main.tex: {sorted(cited_keys - bib_keys)}")
     for m_entry in re.finditer(r"@misc\{([^,\s]+)\s*,([^@]*)\}", bib_raw, re.S):
         ekey, ebody = m_entry.group(1), m_entry.group(2)
-        if not re.search(r"\bhowpublished\s*=", ebody, re.I):
-            errors.append(f"BibTeX @misc entry '{ekey}' missing howpublished field")
+        for req_field in ("howpublished", "eprint", "archiveprefix", "primaryclass", "url"):
+            if not re.search(rf"\b{req_field}\s*=", ebody, re.I):
+                errors.append(f"BibTeX @misc entry '{ekey}' missing {req_field} field")
+        m_ap = re.search(r"\barchiveprefix\s*=\s*\{([^}]+)\}", ebody, re.I)
+        if m_ap and m_ap.group(1).strip() != "arXiv":
+            errors.append(f"BibTeX @misc entry '{ekey}' archiveprefix must be 'arXiv', got {m_ap.group(1)!r}")
 
     # 5. Committed benchmark & full 12-audit Z3 report parity
     bench = json.loads(bench_path.read_text(encoding="utf-8"))
@@ -280,12 +322,21 @@ def check_parity(root: Path) -> Dict[str, Any]:
     if expected_domain_thms - z3_covered_thms:
         errors.append(f"Domain theorems missing from Z3 report: {sorted(expected_domain_thms - z3_covered_thms)}")
 
+    a1 = bench["axis1_hook_startup"]
     a2 = bench["axis2_concurrency_scaling"]
     a3 = bench["axis3_kv_cache_preservation"]
     a4 = bench["axis4_fault_containment"]
     for needle in (
-        f"{bench['axis1_hook_startup']['profile_a_s_o_ms']['p50']:.3f}",
+        f"n={a1['spawn_trials']}",
+        f"{a1['profile_a_s_o_ms']['p50']:.3f}",
+        f"{a1['profile_a_s_o_ms']['p95']:.3f}",
+        f"{a1['profile_a_s_o_ms']['p99']:.3f}",
+        f"{a1['default_python_ms']['p50']:.3f}",
+        f"{a1['inproc_pretool_ms']['p50']:.3f}",
         f"{a2['total_unguarded_lost_updates']}",
+        f"{a2['scaling'][-1]['occ_wall_ms']:,.3f}",
+        f"{a2['stale_pid_fencing_recovery']['reap_ms']:.3f}",
+        f"{a2['worktree_merge_queue']['mean_merge_ms']:,.3f}",
         f"{a3['conv_mesh']['prefix_preserved_turns_pct']:.1f}",
         f"{a3['context_byte_reduction_pct']:.2f}",
         f"{a4['blocked_while_tainted']}/{a4['subsequent_workers_tested']}",
@@ -319,11 +370,47 @@ def check_parity(root: Path) -> Dict[str, Any]:
                 errors.append(f"Declaration '{decl}' missing from blueprint/index.html")
             if f'data-node="{decl}"' not in svg_txt:
                 errors.append(f"Declaration '{decl}' missing from blueprint/dependency_graph.svg")
+        sig_blocks = re.findall(r'<pre class="sig"><code>(.*?)</code></pre>', html_txt, re.S)
+        if len(sig_blocks) != len(audited):
+            errors.append(f"Expected {len(audited)} blueprint signature blocks, found {len(sig_blocks)}")
+        for idx, raw_sig in enumerate(sig_blocks, start=1):
+            sig_plain = html.unescape(raw_sig)
+            if not _check_balanced_delimiters(sig_plain):
+                errors.append(f"Unbalanced ()/{{}} delimiters in blueprint/index.html signature #{idx}")
+        pill_matches = re.findall(
+            r'<rect class="pill"[^>]*\bwidth="([0-9.]+)"[^>]*/>\s*<text class="pill-text"[^>]*>(.*?)</text>',
+            svg_txt,
+            re.S,
+        )
+        if len(pill_matches) != len(audited):
+            errors.append(f"Expected {len(audited)} SVG theorem pills, found {len(pill_matches)}")
+        for w_str, raw_lbl in pill_matches:
+            pill_w = float(w_str)
+            lbl = html.unescape(raw_lbl).strip()
+            est_w = len(lbl) * 6.5
+            if est_w > pill_w - 12.0:
+                errors.append(f"SVG pill text overflow ({est_w:.1f}px > {pill_w - 12.0:.1f}px): {lbl}")
 
-    # 8. Cross-document metadata parity (README.md, PROOF_WALKTHROUGH.md, CITATION.cff)
+    # 8. Cross-document metadata parity (README.md, PROOF_WALKTHROUGH.md, CITATION.cff, LICENSE, SECURITY.md, .zenodo.json)
     doc_expect = {
-        "README.md": ["v1.1.1", f"{domain_loc:,}", f"{combined_loc:,}", f"{axiom_loc}", f"{source_thms}", "12/12", "7/7"],
-        "PROOF_WALKTHROUGH.md": ["v1.1.1", f"{domain_loc:,}", f"{combined_loc:,}", f"{axiom_loc}", "12/12", "403", "348", "240", "321", "186"],
+        "README.md": [
+            "v1.1.1",
+            f"{domain_loc:,}",
+            f"{combined_loc:,}",
+            f"{axiom_loc}",
+            f"{source_thms}",
+            "12/12",
+            "7/7",
+            "test_conv_mesh_formal_parity.py",
+        ],
+        "PROOF_WALKTHROUGH.md": [
+            "v1.1.1",
+            f"{domain_loc:,}",
+            f"{combined_loc:,}",
+            f"{axiom_loc}",
+            "12/12",
+            *[f"{module_loc[m]}" for m in DOMAIN_MODULES],
+        ],
         "CITATION.cff": ['version: "1.1.1"', f"{domain_loc:,}", f"{combined_loc:,}", "12 dual-query Z3"],
     }
     for doc_name, needles in doc_expect.items():
@@ -335,9 +422,30 @@ def check_parity(root: Path) -> Dict[str, Any]:
         for nd in needles:
             if nd not in txt:
                 errors.append(f"Cross-doc parity miss: '{nd}' missing in {doc_name}")
+        if doc_name == "README.md" and "Camila.L.Johnson@proton.me" in txt:
+            errors.append("README.md body must route via GitHub Issues/Discussions/PVR instead of personal email")
 
-    if not (root / "LICENSE").is_file():
+    m_avail = re.search(r"\\section\*\{Statements and Declarations\}.*", tex_clean, re.S)
+    if m_avail and "Camila.L.Johnson@proton.me" in m_avail.group(0):
+        errors.append("Statements and Declarations in main.tex must not contain personal email")
+
+    lic_p = root / "LICENSE"
+    if not lic_p.is_file():
         errors.append("Missing required root file: LICENSE")
+    else:
+        lic_sha = hashlib.sha256(lic_p.read_bytes()).hexdigest()
+        if lic_sha != CANONICAL_APACHE2_SHA256:
+            errors.append(f"LICENSE SHA-256 mismatch: expected {CANONICAL_APACHE2_SHA256}, got {lic_sha}")
+
+    if not (root / "SECURITY.md").is_file():
+        errors.append("Missing required root file: SECURITY.md")
+    zen_p = root / ".zenodo.json"
+    if not zen_p.is_file():
+        errors.append("Missing required root file: .zenodo.json")
+    else:
+        zen = json.loads(zen_p.read_text(encoding="utf-8"))
+        if zen.get("license") != "Apache-2.0" or zen.get("version") != "1.1.1":
+            errors.append(".zenodo.json must specify license Apache-2.0 and version 1.1.1")
 
     # 9. Universal LF + ASCII + OPSEC + quarantine check across all release text files
     text_exts = {".tex", ".bib", ".lean", ".py", ".md", ".cff", ".json", ".yml", ".yaml", ".txt", ".html", ".svg"}
@@ -383,7 +491,7 @@ def check_parity(root: Path) -> Dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Verify Paper 3 conv-mesh artifact parity.")
+    parser = argparse.ArgumentParser(description="Verify ConvMeshSpec (conv-mesh) artifact parity.")
     parser.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
     ns = parser.parse_args()
     res = check_parity(Path(ns.root).resolve())

@@ -1,6 +1,6 @@
 # Proof Walkthrough: Zero-Mathlib Lean 4 `ConvMeshSpec`
 
-This guide explains what each theorem in `ConvMeshSpec` proves in plain English, along with its exact formal name and Trusted Computing Base (TCB---the small set of components trusted outside the proof kernel). The library targets `leanprover/lean4:v4.30.0` with zero Mathlib dependencies for `conv-mesh v1.1.1`. It spans `1,498` domain lines of code (LOC) plus `142` LOC in `AxiomCheck.lean` (`1,640` combined LOC).
+This guide explains what each theorem in `ConvMeshSpec` proves in plain English, along with its exact formal name and Trusted Computing Base (TCB---the small set of components trusted outside the proof kernel). The library targets `leanprover/lean4:v4.30.0` with zero Mathlib dependencies for `conv-mesh v1.1.1`. It spans `1,581` domain lines of code (LOC) plus `142` LOC in `AxiomCheck.lean` (`1,723` combined LOC).
 
 ## 1. Plain-English Guide to the 5 Proof Modules (`14/14` Primary Declarations)
 
@@ -32,15 +32,15 @@ Protects LLM prompt key-value caches (KV-cache), blocks untrusted repo configs, 
 - `thm11a_two_tier_trust_pin_execution_safety`: Executable Tier-B commands run if and only if the repository's `.conv_mesh.toml` matches a non-zero user-pinned SHA-256 hash.
 - `thm11b_zero_code_ast_scrub_noninterference`: Proves non-circular Goguen--Meseguer non-interference (`SameRawSpanGeometry` / `SameAstTopology` defined purely on raw file geometry without referencing `scrubSpanStrict`). Any two source files with the same AST geometry produce bit-identical scrubbed output (`scrubFileStrict f1 = scrubFileStrict f2`) with `copied_source_bytes = 0`.
 
-### Module 5: `Witnesses.lean` (`186` LOC)
-Constructively instantiates all 12 domain theorems (`thm1`--`thm11b`) on concrete reachable traces to confirm zero vacuous or contradictory hypotheses.
+### Module 5: `Witnesses.lean` (`269` LOC)
+Constructively instantiates all 12 domain theorems (`thm1`--`thm11b`) on non-degenerate multi-step reachable traces to confirm zero vacuous or contradictory hypotheses.
 
-- `witness_four_axis_benchmark_regime`: Verifies reachable manifest reap (`tok 1 -> 2`), drain exclusion, 4-worktree merge queue (`tip = 4`), `8/8` VRAM leak blocks, `19/20` KV-cache preserved turns (`128` B vs. `5,860` B), batch cap `<= 3`, stale-PID reap, and live-PID protection.
+- `witness_four_axis_benchmark_regime`: Verifies distinct-lease mutual exclusion (`l1 != l2`), reachable dead-PID and TTL-expired manifest reaps followed by OCC commit (`tok 1 -> 3`), drain exclusion, reachable sticky `TAINTED_RECOVERY` blocking `8/8` GPU jobs on a `2,400` MB VRAM leak even across a clean sibling release, 4-worker serialized merge queue (`tip = 4`), `19/20` KV-cache preserved turns (`128` B vs. `5,860` B), batch cap `<= 3`, stale-PID reap, and live-PID protection.
 - `witness_trust_pin_and_scrub_noninterference`: Verifies exact-string CID prefix-spoof rejection, concrete config-tamper rejection, and proprietary-versus-public AST scrubbing non-interference.
 
 ## 2. Module-Provenance Axiom Audit & 12-Audit Z3 Dual-Query Cross-Checks
 
-- **`AxiomCheck.lean` (`142` LOC):** Inspects every constant owned by `ConvMeshSpec` or the root module. It certifies all `14/14` primary declarations plus `352` elaborated `.thmInfo`, `465` `.defnInfo`, and `29` `.recInfo` constants (plus inductives and constructors) strictly within `[propext, Classical.choice, Quot.sound]`, with zero namespace exemptions on `.axiomInfo`/`.opaqueInfo` and exact raw-name membership blocking private shadows. Seven automated `--stdin` hostile tests (`scripts/run_axiom_negative_tests.py`: `priv_axiom`, `root_axiom`, `audit_ns_axiom`, `native_def`, `opaque_const`, `root_unlisted_thm`, `priv_unlisted_thm`) all fail with explicit `AUDIT FAILED:` errors.
+- **`AxiomCheck.lean` (`142` LOC):** Inspects every constant owned by `ConvMeshSpec` or the root module. It certifies all `14/14` primary declarations plus `353` elaborated `.thmInfo`, `484` `.defnInfo`, and `29` `.recInfo` constants (plus inductives and constructors) strictly within `[propext, Classical.choice, Quot.sound]`, with zero namespace exemptions on `.axiomInfo`/`.opaqueInfo` and exact raw-name membership blocking private shadows. Seven automated `--stdin` hostile tests (`scripts/run_axiom_negative_tests.py`: `priv_axiom`, `root_axiom`, `audit_ns_axiom`, `native_def`, `opaque_const`, `root_unlisted_thm`, `priv_unlisted_thm`) all fail with explicit `AUDIT FAILED:` errors.
 - **`diagnostics/z3_smt_crosscheck.py` (`12/12` PASS):** Independently cross-checks every domain theorem (`thm1`--`thm11b`, 1-to-1) using seeded, timeout-bounded Z3 `5.1.0` SMT solving. Each of the 12 audits executes three genuine Z3 queries (36 total): an `unsat` safety proof, a reachable `sat` witness, and a guard-removal `sat` counterexample.
 
 ## 3. Verified Key References

@@ -1,5 +1,5 @@
 # paper/.latexmkrc
-# Deterministic, shell-escape-disabled LaTeX build configuration for Paper 3.
+# Deterministic, shell-escape-disabled LaTeX build configuration for ConvMeshSpec.
 
 $ENV{'SOURCE_DATE_EPOCH'} = '1704067200' unless defined $ENV{'SOURCE_DATE_EPOCH'};
 $ENV{'FORCE_SOURCE_DATE'} = '1';

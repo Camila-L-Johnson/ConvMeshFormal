@@ -121,6 +121,32 @@ def _atomic_write_lf(path: Path, text: str) -> None:
         raise
 
 
+def _check_balanced_delimiters(sig: str, name: str) -> None:
+    stack: List[str] = []
+    pairs = {"(": ")", "{": "}"}
+    in_str = False
+    i = 0
+    while i < len(sig):
+        ch = sig[i]
+        if in_str:
+            if ch == "\\" and i + 1 < len(sig):
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in pairs:
+            stack.append(pairs[ch])
+        elif ch in (")", "}"):
+            _require(bool(stack) and stack[-1] == ch, f"Unbalanced delimiter {ch!r} in signature of {name}")
+            stack.pop()
+        i += 1
+    _require(not stack, f"Unclosed delimiter(s) {stack!r} in signature of {name}")
+
+
 def _parse_module_theorems(mod_id: str, filename: str) -> Tuple[int, List[Dict[str, Any]]]:
     src_path = LEAN_DIR / filename
     _require(src_path.is_file(), f"Missing Lean module: {src_path}")
@@ -130,15 +156,21 @@ def _parse_module_theorems(mod_id: str, filename: str) -> Tuple[int, List[Dict[s
         m = re.match(r"^(theorem)\s+((?:thm|witness_)[A-Za-z0-9_]+)\b", line)
         if m:
             name = m.group(2)
-            # Capture signature up to `:= by`
+            # Capture full signature up to `:= by` (no artificial line cap)
             sig_lines = [line.strip()]
             j = idx
-            while j < len(lines) and ":= by" not in sig_lines[-1] and len(sig_lines) < 18:
-                sig_lines.append(lines[j].strip())
+            found_by = ":= by" in sig_lines[-1]
+            while j < len(lines) and not found_by:
+                nxt_line = lines[j].strip()
+                sig_lines.append(nxt_line)
+                if ":= by" in nxt_line:
+                    found_by = True
+                    break
                 j += 1
+            _require(found_by, f"Did not find ':= by' terminating signature of {name} in {filename}")
             sig_text = " ".join(sig_lines)
-            if ":= by" in sig_text:
-                sig_text = sig_text.split(":= by", 1)[0].strip()
+            sig_text = sig_text.split(":= by", 1)[0].strip()
+            _check_balanced_delimiters(sig_text, name)
             short_title, summary = NODE_SUMMARIES.get(name, (name, "Verified Lean 4 declaration."))
             decls.append(
                 {
@@ -161,9 +193,9 @@ def _build_svg(
     z3_version: str,
     z3_count: int,
 ) -> str:
-    # 1020 x 560 crisp vector SVG showing true 4-leaf fan-in M1..M4 -> M5 -> AxiomCheck
+    # 1280 x 560 crisp vector SVG showing true 4-leaf fan-in M1..M4 -> M5 -> AxiomCheck
     parts: List[str] = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 560" width="1020" height="560" role="img" aria-label="ConvMeshSpec Lean 4 Dependency Graph">',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 560" width="1280" height="560" role="img" aria-label="ConvMeshSpec Lean 4 Dependency Graph">',
         "  <defs>",
         '    <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#009E73"/></marker>',
         '    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0072B2"/></marker>',
@@ -178,16 +210,16 @@ def _build_svg(
         "      .edge { fill: none; stroke-width: 1.8; }",
         "    </style>",
         "  </defs>",
-        '  <rect x="0" y="0" width="1020" height="560" fill="#FAFCFE"/>',
+        '  <rect x="0" y="0" width="1280" height="560" fill="#FAFCFE"/>',
     ]
 
     # Layout for the 4 leaf modules across top row (2x2 with outer rails) -> M5 -> AxiomCheck
     positions = {
-        "M1": (56, 20, 428, 134, "#EAF6F0", "#009E73"),
-        "M2": (536, 20, 428, 134, "#EAF6F0", "#009E73"),
-        "M3": (56, 178, 428, 118, "#EEF4FA", "#0072B2"),
-        "M4": (536, 178, 428, 118, "#EEF4FA", "#0072B2"),
-        "M5": (150, 336, 720, 96, "#F5EFFA", "#CC79A7"),
+        "M1": (52, 20, 556, 134, "#EAF6F0", "#009E73"),
+        "M2": (672, 20, 556, 134, "#EAF6F0", "#009E73"),
+        "M3": (52, 178, 556, 118, "#EEF4FA", "#0072B2"),
+        "M4": (672, 178, 556, 118, "#EEF4FA", "#0072B2"),
+        "M5": (180, 336, 920, 96, "#F5EFFA", "#CC79A7"),
     }
 
     by_mod: Dict[str, List[Dict[str, Any]]] = {}
@@ -195,6 +227,7 @@ def _build_svg(
         by_mod.setdefault(nd["module_id"], []).append(nd)
     meta_by_id = {m["module_id"]: m for m in mod_meta}
 
+    mono_char_px = 6.5  # conservative upper bound for 10.5px monospace glyphs
     for mid in ("M1", "M2", "M3", "M4", "M5"):
         x, y, w, h, fc, ec = positions[mid]
         m = meta_by_id[mid]
@@ -218,6 +251,15 @@ def _build_svg(
             has_z3 = nd["id"] in z3_by_thm
             badge = " [Lean+Z3]" if has_z3 else " [Lean]"
             label = f"{nd['short_title']}{badge}"
+            est_text_w = len(label) * mono_char_px
+            _require(
+                est_text_w <= (pill_w - 16.0),
+                f"SVG pill text overflow in {mid}/{nd['id']}: {est_text_w:.1f}px > {pill_w - 16.0:.1f}px ({label!r})",
+            )
+            _require(
+                px + pill_w <= x + w - 14.0 + 0.01,
+                f"SVG pill box overflow in {mid}/{nd['id']}: {px + pill_w:.1f} > {x + w - 14.0:.1f}",
+            )
             parts.append(f'    <a href="#node-{html.escape(nd["id"])}" data-node="{html.escape(nd["id"])}">')
             parts.append(f'      <rect class="pill" x="{px:.1f}" y="{py:.1f}" width="{pill_w:.1f}" height="26" stroke="{ec}"/>')
             parts.append(
@@ -227,24 +269,24 @@ def _build_svg(
         parts.append("  </g>")
 
     # True 4-leaf fan-in edges (M1..M4 -> M5) with zero inter-leaf edges
-    parts.append('  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 56 87 L 22 87 L 22 384 L 146 384"/>')
-    parts.append('  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 964 87 L 998 87 L 998 384 L 874 384"/>')
-    parts.append('  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 270 296 L 270 318 L 390 318 L 390 332"/>')
-    parts.append('  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 750 296 L 750 318 L 630 318 L 630 332"/>')
+    parts.append('  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 52 87 L 22 87 L 22 384 L 176 384"/>')
+    parts.append('  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 1228 87 L 1258 87 L 1258 384 L 1104 384"/>')
+    parts.append('  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 330 296 L 330 318 L 480 318 L 480 332"/>')
+    parts.append('  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 950 296 L 950 318 L 800 318 L 800 332"/>')
 
     # AxiomCheck + Z3 Audit Gate
     parts.append('  <g id="mod-axiomcheck">')
-    parts.append('    <rect class="audit-box" x="100" y="466" width="820" height="74"/>')
+    parts.append('    <rect class="audit-box" x="140" y="466" width="1000" height="74"/>')
     parts.append(
-        f'    <text class="mod-title" x="510" y="494" text-anchor="middle">'
+        f'    <text class="mod-title" x="640" y="494" text-anchor="middle">'
         f'AxiomCheck.lean (Module-Provenance Exhaustive) + Z3 {html.escape(z3_version)} ({z3_count}/12 Dual-Query Audits)</text>'
     )
     parts.append(
-        f'    <text class="mod-sub" x="510" y="518" text-anchor="middle">'
+        f'    <text class="mod-sub" x="640" y="518" text-anchor="middle">'
         f'Zero Mathlib | Standard Axioms Only [propext, Classical.choice, Quot.sound] | {len(nodes)}/{len(nodes)} Primary Decls | 7/7 Negative Injections Rejected</text>'
     )
     parts.append("  </g>")
-    parts.append('  <path class="edge" stroke="#D55E00" marker-end="url(#arr-orange)" d="M 510 432 L 510 462"/>')
+    parts.append('  <path class="edge" stroke="#D55E00" marker-end="url(#arr-orange)" d="M 640 432 L 640 462"/>')
     parts.append("</svg>\n")
     return "\n".join(parts)
 
@@ -272,12 +314,17 @@ def _build_html(
             )
         else:
             z3_badge = '<span class="badge wit">Constructive Lean 4 Witness</span>'
+        lean_url = (
+            f"https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/"
+            f"{html.escape(nd['file'])}#L{nd['line']}"
+        )
         cards.append(
             "\n".join(
                 [
                     f'    <article class="card" id="node-{html.escape(nd["id"])}" data-module="{html.escape(nd["module_id"])}">',
                     f'      <div class="card-head"><h3>{html.escape(nd["short_title"])}</h3>'
-                    f'<span class="loc">{html.escape(nd["module_id"])} &middot; {html.escape(nd["file"])}:L{nd["line"]}</span></div>',
+                    f'<a class="loc" href="{lean_url}" target="_blank" rel="noopener noreferrer">'
+                    f'{html.escape(nd["module_id"])} &middot; {html.escape(nd["file"])}:L{nd["line"]}</a></div>',
                     f'      <p class="summary">{html.escape(nd["summary"])}</p>',
                     f'      <div class="badges"><span class="badge lean">Lean 4: {html.escape(nd["id"])}</span>{z3_badge}</div>',
                     f'      <pre class="sig"><code>{html.escape(nd["signature"])}</code></pre>',
@@ -298,10 +345,13 @@ def _build_html(
             "    :root { --bg: #f8fafc; --fg: #0f172a; --muted: #475569; --card: #ffffff; --border: #cbd5e1; --blue: #0072B2; --green: #009E73; --orange: #D55E00; --purple: #7c3aed; }",
             "    * { box-sizing: border-box; }",
             "    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); line-height: 1.5; }",
-            "    main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }",
+            "    main { max-width: 1280px; margin: 0 auto; padding: 24px 20px 48px; }",
             "    header { margin-bottom: 20px; border-bottom: 2px solid var(--border); padding-bottom: 14px; }",
             "    h1 { margin: 0 0 6px; font-size: 1.6rem; }",
             "    .meta { color: var(--muted); font-size: 0.92rem; }",
+            "    .nav-links { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 0.88rem; }",
+            "    .nav-links a { color: var(--blue); text-decoration: none; font-weight: 600; }",
+            "    .nav-links a:hover { text-decoration: underline; }",
             "    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 16px 0 22px; }",
             "    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; }",
             "    .kpi strong { display: block; font-size: 1.25rem; color: var(--blue); }",
@@ -313,7 +363,8 @@ def _build_html(
             "    .card:target { border-color: var(--orange); box-shadow: 0 0 0 3px rgba(213,94,0,0.18); }",
             "    .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }",
             "    .card h3 { margin: 0; font-size: 1.02rem; }",
-            "    .loc { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.8rem; color: var(--muted); }",
+            "    .loc { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.8rem; color: var(--blue); text-decoration: none; }",
+            "    .loc:hover { text-decoration: underline; }",
             "    .summary { margin: 8px 0 10px; font-size: 0.9rem; color: #1e293b; }",
             "    .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }",
             "    .badge { font-size: 0.76rem; padding: 3px 8px; border-radius: 999px; font-weight: 600; }",
@@ -330,6 +381,11 @@ def _build_html(
             "      <div class=\"meta\">Zero-Mathlib Lean 4 v4.30.0 + Z3 "
             + html.escape(z3_version)
             + " Static Interactive Dependency Map for <code>conv-mesh</code> v1.1.1 (Zero External CDNs)</div>",
+            '      <nav class="nav-links" aria-label="Repository Links">',
+            '        <a href="https://github.com/Camila-L-Johnson/ConvMeshFormal" target="_blank" rel="noopener noreferrer">ConvMeshFormal Repository</a>',
+            '        <a href="https://github.com/Camila-L-Johnson/ConvMesh" target="_blank" rel="noopener noreferrer">ConvMesh Runtime Package</a>',
+            '        <a href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/PROOF_WALKTHROUGH.md" target="_blank" rel="noopener noreferrer">Proof Walkthrough</a>',
+            "      </nav>",
             "    </header>",
             '    <section class="kpis">',
             f'      <div class="kpi"><strong>{len(nodes)}/14</strong><span>Primary Lean 4 Decls</span></div>',

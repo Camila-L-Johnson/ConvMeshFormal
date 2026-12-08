@@ -1,0 +1,38 @@
+{
+  "title": "conv-mesh: Formally Verified, Zero-Dependency Concurrency Control for Heterogeneous Multi-Agent Coding Environments",
+  "description": "Companion formal verification suite (ConvMeshSpec in zero-Mathlib Lean 4 v4.30.0), 12 dual-query Z3 5.1.0 SMT audits, 4-axis clean-room benchmark diagnostics, static HTML5/SVG proof blueprint, and manuscript sources for conv-mesh v1.1.1.",
+  "license": "Apache-2.0",
+  "upload_type": "software",
+  "version": "1.1.1",
+  "creators": [
+    {
+      "name": "Johnson, Camila L.",
+      "affiliation": "Independent Researcher",
+      "orcid": "0009-0000-3565-9014"
+    }
+  ],
+  "keywords": [
+    "Multi-Agent Systems",
+    "Concurrency Control",
+    "Lean 4",
+    "Formal Verification",
+    "Model Context Protocol",
+    "Agent2Agent Protocol",
+    "Optimistic Concurrency Control",
+    "Git Worktrees",
+    "KV-Cache Preservation",
+    "Zero-Telemetry Privacy"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/Camila-L-Johnson/ConvMesh",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://camila-l-johnson.github.io/ConvMeshFormal/",
+      "relation": "hasPart",
+      "scheme": "url"
+    }
+  ]
+}

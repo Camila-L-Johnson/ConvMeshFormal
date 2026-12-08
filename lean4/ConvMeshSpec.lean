@@ -2,7 +2,7 @@
 ConvMeshSpec.lean
 =================
 Root library barrel importing all 5 domain modules of the zero-dependency
-Lean 4 v4.30.0 formal specification for `conv-mesh` v1.1.0.
+Lean 4 v4.30.0 formal specification for `conv-mesh` v1.1.1.
 `ConvMeshSpec.AxiomCheck` is intentionally excluded from the root barrel to
 avoid circular imports and is compiled as an independent fail-closed audit.
 -/

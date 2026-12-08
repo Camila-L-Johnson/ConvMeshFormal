@@ -1,1 +1,14 @@
-z3-solver==5.1.0.0
+# Hash-locked Z3 SMT dependency for diagnostics/z3_smt_crosscheck.py.
+# Install with: python3 -m pip install --require-hashes -r requirements-z3.txt
+
+z3-solver==5.1.0.0 \
+    --hash=sha256:069feb3ecfa0cbf40524b6a06bf0a02d604e1710bd42012ac197e2e343e39cc0 \
+    --hash=sha256:1561efd36e06f4cb7cbf11b63a2fba8fc8fdeb9c5754df90c84f9bd7a4864552 \
+    --hash=sha256:1dcfcccb4b027951d7adf267b5b236e7a67b8433cc358d802dcb0280151587bf \
+    --hash=sha256:269a0bf62949d227a16ab42afee6750f18477e173a14de6aeaf8789f33f813b5 \
+    --hash=sha256:399a38a85d784105e5df5a05c04a581481bfdb80af7424779cf76fa843b4e66c \
+    --hash=sha256:9d0b597974c7b514d91e881fe02f71d8b31c40dd4b7f5cdf01b40dd5510c4def \
+    --hash=sha256:c5a9e796dd77e4bafcc8c70bdbe44194db2d5d3feb9e62881bf071a3745f852e \
+    --hash=sha256:c78fb5fdb4f625775f640a731743f908dce610b2e576c698396cd2294209aee1 \
+    --hash=sha256:d49a91527dc4f65e4a5a938b86a16937decadcbdbd806833d28ce25eb24cd3a9 \
+    --hash=sha256:dfad9e309d7010b1ff6bdb33f21570a1603ef4727373221c7117a74448f0cfef

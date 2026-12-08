@@ -8,10 +8,13 @@
     :root { --bg: #f8fafc; --fg: #0f172a; --muted: #475569; --card: #ffffff; --border: #cbd5e1; --blue: #0072B2; --green: #009E73; --orange: #D55E00; --purple: #7c3aed; }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); line-height: 1.5; }
-    main { max-width: 1120px; margin: 0 auto; padding: 24px 20px 48px; }
+    main { max-width: 1280px; margin: 0 auto; padding: 24px 20px 48px; }
     header { margin-bottom: 20px; border-bottom: 2px solid var(--border); padding-bottom: 14px; }
     h1 { margin: 0 0 6px; font-size: 1.6rem; }
     .meta { color: var(--muted); font-size: 0.92rem; }
+    .nav-links { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 0.88rem; }
+    .nav-links a { color: var(--blue); text-decoration: none; font-weight: 600; }
+    .nav-links a:hover { text-decoration: underline; }
     .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 16px 0 22px; }
     .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; }
     .kpi strong { display: block; font-size: 1.25rem; color: var(--blue); }
@@ -23,7 +26,8 @@
     .card:target { border-color: var(--orange); box-shadow: 0 0 0 3px rgba(213,94,0,0.18); }
     .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
     .card h3 { margin: 0; font-size: 1.02rem; }
-    .loc { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.8rem; color: var(--muted); }
+    .loc { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.8rem; color: var(--blue); text-decoration: none; }
+    .loc:hover { text-decoration: underline; }
     .summary { margin: 8px 0 10px; font-size: 0.9rem; color: #1e293b; }
     .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
     .badge { font-size: 0.76rem; padding: 3px 8px; border-radius: 999px; font-weight: 600; }
@@ -38,16 +42,21 @@
     <header>
       <h1>ConvMeshSpec Formal Verification Blueprint</h1>
       <div class="meta">Zero-Mathlib Lean 4 v4.30.0 + Z3 5.1.0 Static Interactive Dependency Map for <code>conv-mesh</code> v1.1.1 (Zero External CDNs)</div>
+      <nav class="nav-links" aria-label="Repository Links">
+        <a href="https://github.com/Camila-L-Johnson/ConvMeshFormal" target="_blank" rel="noopener noreferrer">ConvMeshFormal Repository</a>
+        <a href="https://github.com/Camila-L-Johnson/ConvMesh" target="_blank" rel="noopener noreferrer">ConvMesh Runtime Package</a>
+        <a href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/PROOF_WALKTHROUGH.md" target="_blank" rel="noopener noreferrer">Proof Walkthrough</a>
+      </nav>
     </header>
     <section class="kpis">
       <div class="kpi"><strong>14/14</strong><span>Primary Lean 4 Decls</span></div>
       <div class="kpi"><strong>12/12</strong><span>Dual-Query Z3 SMT Audits</span></div>
-      <div class="kpi"><strong>1,498 LOC</strong><span>5 Domain Modules (+142 Audit = 1,640)</span></div>
+      <div class="kpi"><strong>1,581 LOC</strong><span>5 Domain Modules (+142 Audit = 1,723)</span></div>
       <div class="kpi"><strong>7/7</strong><span>Hostile Axiom Injections Rejected</span></div>
     </section>
     <section class="graph-wrap">
       <h2>Module &amp; Theorem Dependency DAG (True 4-Leaf Fan-In)</h2>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 560" width="1020" height="560" role="img" aria-label="ConvMeshSpec Lean 4 Dependency Graph">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 560" width="1280" height="560" role="img" aria-label="ConvMeshSpec Lean 4 Dependency Graph">
   <defs>
     <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#009E73"/></marker>
     <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0072B2"/></marker>
@@ -62,185 +71,185 @@
       .edge { fill: none; stroke-width: 1.8; }
     </style>
   </defs>
-  <rect x="0" y="0" width="1020" height="560" fill="#FAFCFE"/>
+  <rect x="0" y="0" width="1280" height="560" fill="#FAFCFE"/>
   <g id="mod-M1">
-    <rect class="mod-box" x="56" y="20" width="428" height="134" fill="#EAF6F0" stroke="#009E73"/>
-    <text class="mod-title" x="70" y="42">M1: FencingAndOCC.lean (403 LOC)</text>
-    <text class="mod-sub" x="70" y="59">Manifest OCC, Monotonic Fencing &amp; Live-PID Guard</text>
+    <rect class="mod-box" x="52" y="20" width="556" height="134" fill="#EAF6F0" stroke="#009E73"/>
+    <text class="mod-title" x="66" y="42">M1: FencingAndOCC.lean (403 LOC)</text>
+    <text class="mod-sub" x="66" y="59">Manifest OCC, Monotonic Fencing &amp; Live-PID Guard</text>
     <a href="#node-thm1_manifest_mutual_exclusion" data-node="thm1_manifest_mutual_exclusion">
-      <rect class="pill" x="70.0" y="70.0" width="195.0" height="26" stroke="#009E73"/>
-      <text class="pill-text" x="78.0" y="86.5">Thm 1: Manifest Mutex [Lean+Z3]</text>
+      <rect class="pill" x="66.0" y="70.0" width="259.0" height="26" stroke="#009E73"/>
+      <text class="pill-text" x="74.0" y="86.5">Thm 1: Manifest Mutex [Lean+Z3]</text>
     </a>
     <a href="#node-thm2_fencing_token_monotonic_invalidation" data-node="thm2_fencing_token_monotonic_invalidation">
-      <rect class="pill" x="275.0" y="70.0" width="195.0" height="26" stroke="#009E73"/>
-      <text class="pill-text" x="283.0" y="86.5">Thm 2: Monotonic Fencing [Lean+Z3]</text>
+      <rect class="pill" x="335.0" y="70.0" width="259.0" height="26" stroke="#009E73"/>
+      <text class="pill-text" x="343.0" y="86.5">Thm 2: Monotonic Fencing [Lean+Z3]</text>
     </a>
     <a href="#node-thm3_live_pid_release_protection" data-node="thm3_live_pid_release_protection">
-      <rect class="pill" x="70.0" y="104.0" width="195.0" height="26" stroke="#009E73"/>
-      <text class="pill-text" x="78.0" y="120.5">Thm 3: Live-PID Guard [Lean+Z3]</text>
+      <rect class="pill" x="66.0" y="104.0" width="259.0" height="26" stroke="#009E73"/>
+      <text class="pill-text" x="74.0" y="120.5">Thm 3: Live-PID Guard [Lean+Z3]</text>
     </a>
   </g>
   <g id="mod-M2">
-    <rect class="mod-box" x="536" y="20" width="428" height="134" fill="#EAF6F0" stroke="#009E73"/>
-    <text class="mod-title" x="550" y="42">M2: HierarchicalSlotsAndHealth.lean (348 LOC)</text>
-    <text class="mod-sub" x="550" y="59">Depth-1 Drain Exclusion, Sticky Taint &amp; Reap</text>
+    <rect class="mod-box" x="672" y="20" width="556" height="134" fill="#EAF6F0" stroke="#009E73"/>
+    <text class="mod-title" x="686" y="42">M2: HierarchicalSlotsAndHealth.lean (348 LOC)</text>
+    <text class="mod-sub" x="686" y="59">Depth-1 Drain Exclusion, Sticky Taint &amp; Reap</text>
     <a href="#node-thm4_hierarchical_drain_exclusion" data-node="thm4_hierarchical_drain_exclusion">
-      <rect class="pill" x="550.0" y="70.0" width="195.0" height="26" stroke="#009E73"/>
-      <text class="pill-text" x="558.0" y="86.5">Thm 4: Drain Exclusion [Lean+Z3]</text>
+      <rect class="pill" x="686.0" y="70.0" width="259.0" height="26" stroke="#009E73"/>
+      <text class="pill-text" x="694.0" y="86.5">Thm 4: Drain Exclusion [Lean+Z3]</text>
     </a>
     <a href="#node-thm5_health_gated_tainted_recovery" data-node="thm5_health_gated_tainted_recovery">
-      <rect class="pill" x="755.0" y="70.0" width="195.0" height="26" stroke="#009E73"/>
-      <text class="pill-text" x="763.0" y="86.5">Thm 5: TAINTED_RECOVERY [Lean+Z3]</text>
+      <rect class="pill" x="955.0" y="70.0" width="259.0" height="26" stroke="#009E73"/>
+      <text class="pill-text" x="963.0" y="86.5">Thm 5: TAINTED_RECOVERY [Lean+Z3]</text>
     </a>
     <a href="#node-thm6_monotonic_lease_renewal_and_reap" data-node="thm6_monotonic_lease_renewal_and_reap">
-      <rect class="pill" x="550.0" y="104.0" width="195.0" height="26" stroke="#009E73"/>
-      <text class="pill-text" x="558.0" y="120.5">Thm 6: Renewal &amp; Reap [Lean+Z3]</text>
+      <rect class="pill" x="686.0" y="104.0" width="259.0" height="26" stroke="#009E73"/>
+      <text class="pill-text" x="694.0" y="120.5">Thm 6: Renewal &amp; Reap [Lean+Z3]</text>
     </a>
   </g>
   <g id="mod-M3">
-    <rect class="mod-box" x="56" y="178" width="428" height="118" fill="#EEF4FA" stroke="#0072B2"/>
-    <text class="mod-title" x="70" y="200">M3: MergeQueueAndDelegation.lean (240 LOC)</text>
-    <text class="mod-sub" x="70" y="217">Worktree CAS Linearizability &amp; Delegated Transfer</text>
+    <rect class="mod-box" x="52" y="178" width="556" height="118" fill="#EEF4FA" stroke="#0072B2"/>
+    <text class="mod-title" x="66" y="200">M3: MergeQueueAndDelegation.lean (240 LOC)</text>
+    <text class="mod-sub" x="66" y="217">Worktree CAS Linearizability &amp; Delegated Transfer</text>
     <a href="#node-thm7_merge_queue_cas_linearizability" data-node="thm7_merge_queue_cas_linearizability">
-      <rect class="pill" x="70.0" y="228.0" width="195.0" height="26" stroke="#0072B2"/>
-      <text class="pill-text" x="78.0" y="244.5">Thm 7: Merge-Queue CAS [Lean+Z3]</text>
+      <rect class="pill" x="66.0" y="228.0" width="259.0" height="26" stroke="#0072B2"/>
+      <text class="pill-text" x="74.0" y="244.5">Thm 7: Merge-Queue CAS [Lean+Z3]</text>
     </a>
     <a href="#node-thm8_delegated_cas_single_use_and_rollback" data-node="thm8_delegated_cas_single_use_and_rollback">
-      <rect class="pill" x="275.0" y="228.0" width="195.0" height="26" stroke="#0072B2"/>
-      <text class="pill-text" x="283.0" y="244.5">Thm 8: Delegated CAS [Lean+Z3]</text>
+      <rect class="pill" x="335.0" y="228.0" width="259.0" height="26" stroke="#0072B2"/>
+      <text class="pill-text" x="343.0" y="244.5">Thm 8: Delegated CAS [Lean+Z3]</text>
     </a>
   </g>
   <g id="mod-M4">
-    <rect class="mod-box" x="536" y="178" width="428" height="118" fill="#EEF4FA" stroke="#0072B2"/>
-    <text class="mod-title" x="550" y="200">M4: MailboxCacheAndTrust.lean (321 LOC)</text>
-    <text class="mod-sub" x="550" y="217">Unread-Once Mailbox, KV-Cache, Trust Pin &amp; AST Scrub</text>
+    <rect class="mod-box" x="672" y="178" width="556" height="118" fill="#EEF4FA" stroke="#0072B2"/>
+    <text class="mod-title" x="686" y="200">M4: MailboxCacheAndTrust.lean (321 LOC)</text>
+    <text class="mod-sub" x="686" y="217">Unread-Once Mailbox, KV-Cache, Trust Pin &amp; AST Scrub</text>
     <a href="#node-thm9_mailbox_at_most_once_bounded_wakeup" data-node="thm9_mailbox_at_most_once_bounded_wakeup">
-      <rect class="pill" x="550.0" y="228.0" width="195.0" height="26" stroke="#0072B2"/>
-      <text class="pill-text" x="558.0" y="244.5">Thm 9: Mailbox Wakeup [Lean+Z3]</text>
+      <rect class="pill" x="686.0" y="228.0" width="259.0" height="26" stroke="#0072B2"/>
+      <text class="pill-text" x="694.0" y="244.5">Thm 9: Mailbox Wakeup [Lean+Z3]</text>
     </a>
     <a href="#node-thm10_zero_gossip_prefix_cache_invariance" data-node="thm10_zero_gossip_prefix_cache_invariance">
-      <rect class="pill" x="755.0" y="228.0" width="195.0" height="26" stroke="#0072B2"/>
-      <text class="pill-text" x="763.0" y="244.5">Thm 10: KV-Cache Law [Lean+Z3]</text>
+      <rect class="pill" x="955.0" y="228.0" width="259.0" height="26" stroke="#0072B2"/>
+      <text class="pill-text" x="963.0" y="244.5">Thm 10: KV-Cache Law [Lean+Z3]</text>
     </a>
     <a href="#node-thm11a_two_tier_trust_pin_execution_safety" data-node="thm11a_two_tier_trust_pin_execution_safety">
-      <rect class="pill" x="550.0" y="262.0" width="195.0" height="26" stroke="#0072B2"/>
-      <text class="pill-text" x="558.0" y="278.5">Thm 11a: Trust Pin [Lean+Z3]</text>
+      <rect class="pill" x="686.0" y="262.0" width="259.0" height="26" stroke="#0072B2"/>
+      <text class="pill-text" x="694.0" y="278.5">Thm 11a: Trust Pin [Lean+Z3]</text>
     </a>
     <a href="#node-thm11b_zero_code_ast_scrub_noninterference" data-node="thm11b_zero_code_ast_scrub_noninterference">
-      <rect class="pill" x="755.0" y="262.0" width="195.0" height="26" stroke="#0072B2"/>
-      <text class="pill-text" x="763.0" y="278.5">Thm 11b: AST Non-Interf. [Lean+Z3]</text>
+      <rect class="pill" x="955.0" y="262.0" width="259.0" height="26" stroke="#0072B2"/>
+      <text class="pill-text" x="963.0" y="278.5">Thm 11b: AST Non-Interf. [Lean+Z3]</text>
     </a>
   </g>
   <g id="mod-M5">
-    <rect class="mod-box" x="150" y="336" width="720" height="96" fill="#F5EFFA" stroke="#CC79A7"/>
-    <text class="mod-title" x="164" y="358">M5: Witnesses.lean (186 LOC)</text>
-    <text class="mod-sub" x="164" y="375">Compositional 4-Axis Benchmark &amp; Trust/Scrub Witnesses</text>
+    <rect class="mod-box" x="180" y="336" width="920" height="96" fill="#F5EFFA" stroke="#CC79A7"/>
+    <text class="mod-title" x="194" y="358">M5: Witnesses.lean (269 LOC)</text>
+    <text class="mod-sub" x="194" y="375">Compositional 4-Axis Benchmark &amp; Trust/Scrub Witnesses</text>
     <a href="#node-witness_four_axis_benchmark_regime" data-node="witness_four_axis_benchmark_regime">
-      <rect class="pill" x="164.0" y="386.0" width="341.0" height="26" stroke="#CC79A7"/>
-      <text class="pill-text" x="172.0" y="402.5">Witness 1: 4-Axis Regime [Lean]</text>
+      <rect class="pill" x="194.0" y="386.0" width="441.0" height="26" stroke="#CC79A7"/>
+      <text class="pill-text" x="202.0" y="402.5">Witness 1: 4-Axis Regime [Lean]</text>
     </a>
     <a href="#node-witness_trust_pin_and_scrub_noninterference" data-node="witness_trust_pin_and_scrub_noninterference">
-      <rect class="pill" x="515.0" y="386.0" width="341.0" height="26" stroke="#CC79A7"/>
-      <text class="pill-text" x="523.0" y="402.5">Witness 2: Trust &amp; Scrub [Lean]</text>
+      <rect class="pill" x="645.0" y="386.0" width="441.0" height="26" stroke="#CC79A7"/>
+      <text class="pill-text" x="653.0" y="402.5">Witness 2: Trust &amp; Scrub [Lean]</text>
     </a>
   </g>
-  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 56 87 L 22 87 L 22 384 L 146 384"/>
-  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 964 87 L 998 87 L 998 384 L 874 384"/>
-  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 270 296 L 270 318 L 390 318 L 390 332"/>
-  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 750 296 L 750 318 L 630 318 L 630 332"/>
+  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 52 87 L 22 87 L 22 384 L 176 384"/>
+  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 1228 87 L 1258 87 L 1258 384 L 1104 384"/>
+  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 330 296 L 330 318 L 480 318 L 480 332"/>
+  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 950 296 L 950 318 L 800 318 L 800 332"/>
   <g id="mod-axiomcheck">
-    <rect class="audit-box" x="100" y="466" width="820" height="74"/>
-    <text class="mod-title" x="510" y="494" text-anchor="middle">AxiomCheck.lean (Module-Provenance Exhaustive) + Z3 5.1.0 (12/12 Dual-Query Audits)</text>
-    <text class="mod-sub" x="510" y="518" text-anchor="middle">Zero Mathlib | Standard Axioms Only [propext, Classical.choice, Quot.sound] | 14/14 Primary Decls | 7/7 Negative Injections Rejected</text>
+    <rect class="audit-box" x="140" y="466" width="1000" height="74"/>
+    <text class="mod-title" x="640" y="494" text-anchor="middle">AxiomCheck.lean (Module-Provenance Exhaustive) + Z3 5.1.0 (12/12 Dual-Query Audits)</text>
+    <text class="mod-sub" x="640" y="518" text-anchor="middle">Zero Mathlib | Standard Axioms Only [propext, Classical.choice, Quot.sound] | 14/14 Primary Decls | 7/7 Negative Injections Rejected</text>
   </g>
-  <path class="edge" stroke="#D55E00" marker-end="url(#arr-orange)" d="M 510 432 L 510 462"/>
+  <path class="edge" stroke="#D55E00" marker-end="url(#arr-orange)" d="M 640 432 L 640 462"/>
 </svg>
 
     </section>
     <section class="cards" aria-label="Formalized Theorem and Witness Catalog">
     <article class="card" id="node-thm1_manifest_mutual_exclusion" data-module="M1">
-      <div class="card-head"><h3>Thm 1: Manifest Mutex</h3><span class="loc">M1 &middot; FencingAndOCC.lean:L340</span></div>
+      <div class="card-head"><h3>Thm 1: Manifest Mutex</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/FencingAndOCC.lean#L340" target="_blank" rel="noopener noreferrer">M1 &middot; FencingAndOCC.lean:L340</a></div>
       <p class="summary">Pure-reachability proof that any two observed leases active at time t share the exact same record and owner.</p>
       <div class="badges"><span class="badge lean">Lean 4: thm1_manifest_mutual_exclusion</span><span class="badge ok">Z3 audit_01_thm1_manifest_mutex: safety=unsat, witness=sat, mutation=sat</span></div>
       <pre class="sig"><code>theorem thm1_manifest_mutual_exclusion (sha0 t : Nat) (st : ManifestStoreState) (l1 l2 : ManifestLease) (h_reach : ManifestReachable (ManifestStoreState.init sha0) st) (h_in1 : l1 &#8712; allObservedLeases st) (h_in2 : l2 &#8712; allObservedLeases st) (h_act1 : isLeaseActive l1 t) (h_act2 : isLeaseActive l2 t) : l1 = l2 &#8743; l1.owner_cid = l2.owner_cid &#8743; StoreFenceInv st</code></pre>
     </article>
     <article class="card" id="node-thm2_fencing_token_monotonic_invalidation" data-module="M1">
-      <div class="card-head"><h3>Thm 2: Monotonic Fencing</h3><span class="loc">M1 &middot; FencingAndOCC.lean:L361</span></div>
+      <div class="card-head"><h3>Thm 2: Monotonic Fencing</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/FencingAndOCC.lean#L361" target="_blank" rel="noopener noreferrer">M1 &middot; FencingAndOCC.lean:L361</a></div>
       <p class="summary">Monotonic global_fence permanently invalidates delayed stale fencing tokens across arbitrary future transitions.</p>
       <div class="badges"><span class="badge lean">Lean 4: thm2_fencing_token_monotonic_invalidation</span><span class="badge ok">Z3 audit_02_thm2_fencing_monotonic_invalidation: safety=unsat, witness=sat, mutation=sat</span></div>
       <pre class="sig"><code>theorem thm2_fencing_token_monotonic_invalidation (s0 s s&#x27; : ManifestStoreState) (holder_cid stale_tok expected_sha : Nat) (h_inv0 : StoreFenceInv s0) (h_reach1 : ManifestReachable s0 s) (h_reach2 : ManifestReachable s s&#x27;) (h_stale : stale_tok &lt; s.global_fence) : s0.global_fence &#8804; s.global_fence &#8743; s.global_fence &#8804; s&#x27;.global_fence &#8743; stale_tok &lt; s&#x27;.global_fence &#8743; occWriteAdmitted holder_cid stale_tok expected_sha s&#x27; = false</code></pre>
     </article>
     <article class="card" id="node-thm3_live_pid_release_protection" data-module="M1">
-      <div class="card-head"><h3>Thm 3: Live-PID Guard</h3><span class="loc">M1 &middot; FencingAndOCC.lean:L391</span></div>
+      <div class="card-head"><h3>Thm 3: Live-PID Guard</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/FencingAndOCC.lean#L391" target="_blank" rel="noopener noreferrer">M1 &middot; FencingAndOCC.lean:L391</a></div>
       <p class="summary">Foreign callers targeting a live OS PID require explicit force plus a matching positive fencing token.</p>
       <div class="badges"><span class="badge lean">Lean 4: thm3_live_pid_release_protection</span><span class="badge ok">Z3 audit_03_thm3_live_pid_release_protection: safety=unsat, witness=sat, mutation=sat</span></div>
       <pre class="sig"><code>theorem thm3_live_pid_release_protection (caller_cid owner_cid holder_pid presented_tok lease_tok : Nat) (force_live_pid : Bool) (h_foreign : caller_cid &#8800; owner_cid) (h_pid_nz : holder_pid &#8800; 0) : externalReleaseAdmitted caller_cid owner_cid holder_pid true force_live_pid presented_tok lease_tok = true &#8596; (force_live_pid = true &#8743; 0 &lt; presented_tok &#8743; presented_tok = lease_tok)</code></pre>
     </article>
     <article class="card" id="node-thm4_hierarchical_drain_exclusion" data-module="M2">
-      <div class="card-head"><h3>Thm 4: Drain Exclusion</h3><span class="loc">M2 &middot; HierarchicalSlotsAndHealth.lean:L183</span></div>
+      <div class="card-head"><h3>Thm 4: Drain Exclusion</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/HierarchicalSlotsAndHealth.lean#L183" target="_blank" rel="noopener noreferrer">M2 &middot; HierarchicalSlotsAndHealth.lean:L183</a></div>
       <p class="summary">Inductive depth-1 slot invariant: holding EXCLUSIVE_DRAIN implies zero active children and blocks child claims.</p>
       <div class="badges"><span class="badge lean">Lean 4: thm4_hierarchical_drain_exclusion</span><span class="badge ok">Z3 audit_04_thm4_hierarchical_drain_exclusion: safety=unsat, witness=sat, mutation=sat</span></div>
       <pre class="sig"><code>theorem thm4_hierarchical_drain_exclusion (st : SlotTreeState) (h_reach : TreeReachable SlotTreeState.init st) : DrainExclusionInv st &#8743; (st.parent_state = .exclusiveDrain &#8594; childAdmitted st = false) &#8743; (drainAdmitted st = true &#8594; st.active_children = 0)</code></pre>
     </article>
     <article class="card" id="node-thm5_health_gated_tainted_recovery" data-module="M2">
-      <div class="card-head"><h3>Thm 5: TAINTED_RECOVERY</h3><span class="loc">M2 &middot; HierarchicalSlotsAndHealth.lean:L216</span></div>
+      <div class="card-head"><h3>Thm 5: TAINTED_RECOVERY</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/HierarchicalSlotsAndHealth.lean#L216" target="_blank" rel="noopener noreferrer">M2 &middot; HierarchicalSlotsAndHealth.lean:L216</a></div>
       <p class="summary">Any failed hardware health check taints the slot, blocks all k waiters, stays sticky across sibling releases, and exits only on verified clean clear.</p>
       <div class="badges"><span class="badge lean">Lean 4: thm5_health_gated_tainted_recovery</span><span class="badge ok">Z3 audit_05_thm5_health_gated_tainted_recovery: safety=unsat, witness=sat, mutation=sat</span></div>
       <pre class="sig"><code>theorem thm5_health_gated_tainted_recovery (cfg : HealthThresholds) (smp : HealthSample) (k : Nat) (st : SlotTreeState) (h_unhealthy : smp.finite_ok = false &#8744; cfg.max_vram_delta_x100 &lt; smp.vram_delta_x100 &#8744; smp.ram_avail_mb &lt; cfg.min_ram_avail_mb &#8744; smp.custom_probe_ok = false) : isHealthSampleClean cfg smp = false &#8743; evalReleaseHealth cfg smp = .taintedRecovery &#8743; nextWaiterAdmitted .taintedRecovery = false &#8743; blockedWaiters .taintedRecovery k = k &#8743; (&#8704; st&#x27;, &#172; TreeStep st (.clearTaint cfg smp) st&#x27;) &#8743; (st.parent_state = .taintedRecovery &#8594; &#8704; a st&#x27;, TreeStep st a st&#x27; &#8594; st&#x27;.parent_state &#8800; .taintedRecovery &#8594; &#8707; cfg&#x27; smp&#x27;, a = .clearTaint cfg&#x27; smp&#x27; &#8743; isHealthSampleClean cfg&#x27; smp&#x27; = true)</code></pre>
     </article>
     <article class="card" id="node-thm6_monotonic_lease_renewal_and_reap" data-module="M2">
-      <div class="card-head"><h3>Thm 6: Renewal &amp; Reap</h3><span class="loc">M2 &middot; HierarchicalSlotsAndHealth.lean:L311</span></div>
+      <div class="card-head"><h3>Thm 6: Renewal &amp; Reap</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/HierarchicalSlotsAndHealth.lean#L311" target="_blank" rel="noopener noreferrer">M2 &middot; HierarchicalSlotsAndHealth.lean:L311</a></div>
       <p class="summary">Same-owner lease renewal never shortens expiry or alters tokens; expired or dead-PID leases reap cleanly with advancing token.</p>
       <div class="badges"><span class="badge lean">Lean 4: thm6_monotonic_lease_renewal_and_reap</span><span class="badge ok">Z3 audit_06_thm6_monotonic_lease_renewal_and_reap: safety=unsat, witness=sat, mutation=sat</span></div>
       <pre class="sig"><code>theorem thm6_monotonic_lease_renewal_and_reap (st : SlotLeaseState) (new_exp new_owner new_pid now_ns ttl_ns : Nat) (pid_alive : Bool) (h_stale : st.expires_ns &#8804; now_ns &#8744; (st.holder_pid &#8800; 0 &#8743; pid_alive = false)) (h_ttl : 0 &lt; ttl_ns) : (&#8707; st_ren : SlotLeaseState, SlotLeaseStep st st_ren &#8743; st.expires_ns &#8804; st_ren.expires_ns &#8743; st_ren.fencing_token = st.fencing_token) &#8743; leaseReapable st.expires_ns now_ns st.holder_pid pid_alive = true &#8743; (&#8707; st_reap : SlotLeaseState, SlotLeaseStep st st_reap &#8743; st_reap.owner_cid = new_owner &#8743; st.fencing_token &lt; st_reap.fencing_token &#8743; now_ns &lt; st_reap.expires_ns)</code></pre>
     </article>
     <article class="card" id="node-thm7_merge_queue_cas_linearizability" data-module="M3">
-      <div class="card-head"><h3>Thm 7: Merge-Queue CAS</h3><span class="loc">M3 &middot; MergeQueueAndDelegation.lean:L109</span></div>
+      <div class="card-head"><h3>Thm 7: Merge-Queue CAS</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/MergeQueueAndDelegation.lean#L109" target="_blank" rel="noopener noreferrer">M3 &middot; MergeQueueAndDelegation.lean:L109</a></div>
       <p class="summary">Serialized merge queue advances tip monotonically, preserves all distinct committed branches, and rejects stale bases.</p>
       <div class="badges"><span class="badge lean">Lean 4: thm7_merge_queue_cas_linearizability</span><span class="badge ok">Z3 audit_07_thm7_merge_queue_cas_linearizability: safety=unsat, witness=sat, mutation=sat</span></div>
       <pre class="sig"><code>theorem thm7_merge_queue_cas_linearizability (st st&#x27; : MergeQueueState) (worker_cid observed_base : Nat) (manifest_peer_locked dirty_conflict verify_passed : Bool) (h_reach1 : MergeReachable MergeQueueState.init st) (h_reach2 : MergeReachable st st&#x27;) : MergeLinearizableInv st &#8743; MergeLinearizableInv st&#x27; &#8743; st.tip &#8804; st&#x27;.tip &#8743; (mergeCommitAdmitted st worker_cid manifest_peer_locked dirty_conflict verify_passed observed_base = true &#8594; st.queue_owner = some worker_cid &#8743; manifest_peer_locked = false &#8743; dirty_conflict = false &#8743; verify_passed = true &#8743; observed_base = st.tip)</code></pre>
     </article>
     <article class="card" id="node-thm8_delegated_cas_single_use_and_rollback" data-module="M3">
-      <div class="card-head"><h3>Thm 8: Delegated CAS</h3><span class="loc">M3 &middot; MergeQueueAndDelegation.lean:L183</span></div>
+      <div class="card-head"><h3>Thm 8: Delegated CAS</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/MergeQueueAndDelegation.lean#L183" target="_blank" rel="noopener noreferrer">M3 &middot; MergeQueueAndDelegation.lean:L183</a></div>
       <p class="summary">Exact-String delegated transfer blocks prefix spoofs, clears delegation after single use, and rolls back atomically on failure.</p>
       <div class="badges"><span class="badge lean">Lean 4: thm8_delegated_cas_single_use_and_rollback</span><span class="badge ok">Z3 audit_08_thm8_delegated_cas_single_use_and_rollback: safety=unsat, witness=sat, mutation=sat</span></div>
-      <pre class="sig"><code>theorem thm8_delegated_cas_single_use_and_rollback (delegation_on pid_transferable occ_ok : Bool) (caller_cid target_cid : String) (new_exp_ns : Nat) (st : DelegationState) : (delegatedTransferAdmitted delegation_on pid_transferable occ_ok caller_cid st = true &#8594; delegation_on = true &#8743; st.is_held = true &#8743; st.delegated_to_cid = some caller_cid &#8743; pid_transferable = true &#8743; occ_ok = true) &#8743; (caller_cid &#8800; target_cid &#8594; delegatedTransferAdmitted delegation_on pid_transferable occ_ok caller_cid { st with delegated_to_cid := some target_cid } = false) &#8743; (delegatedTransferAdmitted delegation_on pid_transferable occ_ok caller_cid st = true &#8594; let st&#x27; := applyDelegatedTransfer delegation_on pid_transferable occ_ok caller_cid new_exp_ns none st st&#x27;.is_held = true &#8743; st&#x27;.owner_cid = caller_cid &#8743;</code></pre>
+      <pre class="sig"><code>theorem thm8_delegated_cas_single_use_and_rollback (delegation_on pid_transferable occ_ok : Bool) (caller_cid target_cid : String) (new_exp_ns : Nat) (st : DelegationState) : (delegatedTransferAdmitted delegation_on pid_transferable occ_ok caller_cid st = true &#8594; delegation_on = true &#8743; st.is_held = true &#8743; st.delegated_to_cid = some caller_cid &#8743; pid_transferable = true &#8743; occ_ok = true) &#8743; (caller_cid &#8800; target_cid &#8594; delegatedTransferAdmitted delegation_on pid_transferable occ_ok caller_cid { st with delegated_to_cid := some target_cid } = false) &#8743; (delegatedTransferAdmitted delegation_on pid_transferable occ_ok caller_cid st = true &#8594; let st&#x27; := applyDelegatedTransfer delegation_on pid_transferable occ_ok caller_cid new_exp_ns none st st&#x27;.is_held = true &#8743; st&#x27;.owner_cid = caller_cid &#8743; st&#x27;.delegated_to_cid = none &#8743; st.fencing_token &lt; st&#x27;.fencing_token &#8743; st.expires_ns &#8804; st&#x27;.expires_ns &#8743; (&#8704; next_cid : String, delegatedTransferAdmitted delegation_on pid_transferable occ_ok next_cid st&#x27; = false)) &#8743; (delegatedTransferAdmitted delegation_on pid_transferable occ_ok caller_cid st = false &#8594; applyDelegatedTransfer delegation_on pid_transferable occ_ok caller_cid new_exp_ns none st = st)</code></pre>
     </article>
     <article class="card" id="node-thm9_mailbox_at_most_once_bounded_wakeup" data-module="M4">
-      <div class="card-head"><h3>Thm 9: Mailbox Wakeup</h3><span class="loc">M4 &middot; MailboxCacheAndTrust.lean:L52</span></div>
+      <div class="card-head"><h3>Thm 9: Mailbox Wakeup</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/MailboxCacheAndTrust.lean#L52" target="_blank" rel="noopener noreferrer">M4 &middot; MailboxCacheAndTrust.lean:L52</a></div>
       <p class="summary">Recorded deliveries remain permanently suppressed under arbitrary subsequent ledger insertions; batch count is capped at &lt;= 3.</p>
       <div class="badges"><span class="badge lean">Lean 4: thm9_mailbox_at_most_once_bounded_wakeup</span><span class="badge ok">Z3 audit_09_thm9_mailbox_at_most_once_bounded_wakeup: safety=unsat, witness=sat, mutation=sat</span></div>
       <pre class="sig"><code>theorem thm9_mailbox_at_most_once_bounded_wakeup (is_open is_target not_expired : Bool) (msg_id recipient_cid unread_count : Nat) (ledger suffix : DeliveryLedger) : mailboxDeliverAdmitted is_open is_target not_expired msg_id recipient_cid (suffix ++ recordDelivery msg_id recipient_cid ledger) = false &#8743; ((is_open = false &#8744; is_target = false &#8744; not_expired = false) &#8594; mailboxDeliverAdmitted is_open is_target not_expired msg_id recipient_cid ledger = false) &#8743; (mailboxBatchCount unread_count &#8804; 3 &#8743; mailboxBatchCount unread_count &#8804; unread_count)</code></pre>
     </article>
     <article class="card" id="node-thm10_zero_gossip_prefix_cache_invariance" data-module="M4">
-      <div class="card-head"><h3>Thm 10: KV-Cache Law</h3><span class="loc">M4 &middot; MailboxCacheAndTrust.lean:L122</span></div>
+      <div class="card-head"><h3>Thm 10: KV-Cache Law</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/MailboxCacheAndTrust.lean#L122" target="_blank" rel="noopener noreferrer">M4 &middot; MailboxCacheAndTrust.lean:L122</a></div>
       <p class="summary">Under GOSSIP_INJECTION=0, quiet turns emit 0 bytes and multi-turn traces satisfy preserved + active = total with exact byte accounting.</p>
       <div class="badges"><span class="badge lean">Lean 4: thm10_zero_gossip_prefix_cache_invariance</span><span class="badge ok">Z3 audit_10_thm10_zero_gossip_prefix_cache_invariance: safety=unsat, witness=sat, mutation=sat</span></div>
       <pre class="sig"><code>theorem thm10_zero_gossip_prefix_cache_invariance (gossip_bytes notice_bytes : Nat) (ev : TurnEvent) (turns : List TurnEvent) : (isQuietTurn ev = true &#8594; turnInjectedBytes false gossip_bytes notice_bytes ev = 0) &#8743; preservedTurnCount turns + activeEventCount turns = turns.length &#8743; totalInjectedBytes false gossip_bytes notice_bytes turns = activeEventCount turns * notice_bytes</code></pre>
     </article>
     <article class="card" id="node-thm11a_two_tier_trust_pin_execution_safety" data-module="M4">
-      <div class="card-head"><h3>Thm 11a: Trust Pin</h3><span class="loc">M4 &middot; MailboxCacheAndTrust.lean:L178</span></div>
+      <div class="card-head"><h3>Thm 11a: Trust Pin</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/MailboxCacheAndTrust.lean#L178" target="_blank" rel="noopener noreferrer">M4 &middot; MailboxCacheAndTrust.lean:L178</a></div>
       <p class="summary">Tier B repository-configured commands run iff a positive SHA-256 pin exactly matches the repository config digest.</p>
       <div class="badges"><span class="badge lean">Lean 4: thm11a_two_tier_trust_pin_execution_safety</span><span class="badge ok">Z3 audit_11_thm11a_two_tier_trust_pin_safety: safety=unsat, witness=sat, mutation=sat</span></div>
       <pre class="sig"><code>theorem thm11a_two_tier_trust_pin_execution_safety (repo_toml_sha256 pinned_sha256 : Nat) : (tierBExecutionAdmitted repo_toml_sha256 pinned_sha256 = true &#8596; (0 &lt; pinned_sha256 &#8743; repo_toml_sha256 = pinned_sha256)) &#8743; ((pinned_sha256 = 0 &#8744; repo_toml_sha256 &#8800; pinned_sha256) &#8594; tierBExecutionAdmitted repo_toml_sha256 pinned_sha256 = false)</code></pre>
     </article>
     <article class="card" id="node-thm11b_zero_code_ast_scrub_noninterference" data-module="M4">
-      <div class="card-head"><h3>Thm 11b: AST Non-Interf.</h3><span class="loc">M4 &middot; MailboxCacheAndTrust.lean:L310</span></div>
+      <div class="card-head"><h3>Thm 11b: AST Non-Interf.</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/MailboxCacheAndTrust.lean#L310" target="_blank" rel="noopener noreferrer">M4 &middot; MailboxCacheAndTrust.lean:L310</a></div>
       <p class="summary">Non-circular Goguen-Meseguer non-interference: identical structural AST geometry yields identical conv-mesh-diag/v1 output with 0 copied source bytes.</p>
       <div class="badges"><span class="badge lean">Lean 4: thm11b_zero_code_ast_scrub_noninterference</span><span class="badge ok">Z3 audit_12_thm11b_ast_scrub_noninterference: safety=unsat, witness=sat, mutation=sat</span></div>
       <pre class="sig"><code>theorem thm11b_zero_code_ast_scrub_noninterference (f1 f2 : RawAstFile) (h_topo : SameAstTopology f1 f2) : scrubFileStrict f1 = scrubFileStrict f2 &#8743; (scrubFileStrict f1).copied_source_bytes = 0</code></pre>
     </article>
     <article class="card" id="node-witness_four_axis_benchmark_regime" data-module="M5">
-      <div class="card-head"><h3>Witness 1: 4-Axis Regime</h3><span class="loc">M5 &middot; Witnesses.lean:L89</span></div>
+      <div class="card-head"><h3>Witness 1: 4-Axis Regime</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/Witnesses.lean#L166" target="_blank" rel="noopener noreferrer">M5 &middot; Witnesses.lean:L166</a></div>
       <p class="summary">Constructive execution instantiating Theorems 1--7, 9, and 10 on the concrete 4-axis benchmark regime (N=32, T=20, U=1, k=8, W=4).</p>
       <div class="badges"><span class="badge lean">Lean 4: witness_four_axis_benchmark_regime</span><span class="badge wit">Constructive Lean 4 Witness</span></div>
-      <pre class="sig"><code>theorem witness_four_axis_benchmark_regime : (occWriteAdmitted 1 1 100 axis2cSt2 = false &#8743; axis2cSt2.global_fence = 2) &#8743; (let cfg : HealthThresholds := { max_vram_delta_x100 := 500, min_ram_avail_mb := 6144 } let leak : HealthSample := { finite_ok := true, vram_delta_x100 := 240000, ram_avail_mb := 4096, custom_probe_ok := true } evalReleaseHealth cfg leak = .taintedRecovery &#8743; blockedWaiters .taintedRecovery 8 = 8 &#8743; childAdmitted { parent_state := .exclusiveDrain, active_children := 0, fencing_token := 1 } = false) &#8743; (MergeLinearizableInv axis2dMq4 &#8743; axis2dMq4.tip = 4 &#8743; axis2dMq4.merged_branches.length = 4) &#8743; (preservedTurnCount axis3BenchmarkTurns = 19 &#8743; activeEventCount axis3BenchmarkTurns = 1 &#8743; totalInjectedBytes false 293 128 axis3BenchmarkTurns = 128) &#8743; (mailboxDeliverAdmitted true true true 10 2 (recordDelivery 10 2 []) = false &#8743; mailboxBatchCount 1 = 1 &#8743; mailboxBatchCount 10 = 3) &#8743; (externalReleaseAdmitted 2 1 4242 true false 7 7 = false &#8743; externalReleaseAdmitted 2 1 4242 true true 7 7 = true &#8743; leaseReapable 130 50 4242 false = true)</code></pre>
+      <pre class="sig"><code>theorem witness_four_axis_benchmark_regime : (occWriteAdmitted 1 1 100 axis2cSt4 = false &#8743; axis2cSt4.global_fence = 3 &#8743; axis2cLease1 &#8800; axis2cLease2) &#8743; (evalReleaseHealth benchHealthCfg benchLeakSample = .taintedRecovery &#8743; blockedWaiters .taintedRecovery 8 = 8 &#8743; treeStillTainted.parent_state = .taintedRecovery &#8743; childAdmitted { parent_state := .exclusiveDrain, active_children := 0, fencing_token := 1 } = false) &#8743; (MergeLinearizableInv axis2dMq4 &#8743; axis2dMq2.tip &#8804; axis2dMq4.tip &#8743; axis2dMq4.tip = 4 &#8743; axis2dMq4.merged_branches.length = 4) &#8743; (preservedTurnCount axis3BenchmarkTurns = 19 &#8743; activeEventCount axis3BenchmarkTurns = 1 &#8743; totalInjectedBytes false 293 128 axis3BenchmarkTurns = 128) &#8743; (mailboxDeliverAdmitted true true true 10 2 (recordDelivery 10 2 []) = false &#8743; mailboxBatchCount 1 = 1 &#8743; mailboxBatchCount 10 = 3) &#8743; (externalReleaseAdmitted 2 1 4242 true false 7 7 = false &#8743; externalReleaseAdmitted 2 1 4242 true true 7 7 = true &#8743; leaseReapable 130 50 4242 false = true)</code></pre>
     </article>
     <article class="card" id="node-witness_trust_pin_and_scrub_noninterference" data-module="M5">
-      <div class="card-head"><h3>Witness 2: Trust &amp; Scrub</h3><span class="loc">M5 &middot; Witnesses.lean:L152</span></div>
+      <div class="card-head"><h3>Witness 2: Trust &amp; Scrub</h3><a class="loc" href="https://github.com/Camila-L-Johnson/ConvMeshFormal/blob/main/lean4/ConvMeshSpec/Witnesses.lean#L235" target="_blank" rel="noopener noreferrer">M5 &middot; Witnesses.lean:L235</a></div>
       <p class="summary">Constructive execution instantiating Theorems 8, 11a, and 11b on CID prefix spoofing, tampered pins, and secret vs. public AST scrubbing.</p>
       <div class="badges"><span class="badge lean">Lean 4: witness_trust_pin_and_scrub_noninterference</span><span class="badge wit">Constructive Lean 4 Witness</span></div>
-      <pre class="sig"><code>theorem witness_trust_pin_and_scrub_noninterference : (let ds : DelegationState := { is_held := true, owner_cid := &quot;cid-parent&quot;, delegated_to_cid := some &quot;cid-child-full&quot; fencing_token := 3, expires_ns := 500 } delegatedTransferAdmitted true true true &quot;cid-child&quot; ds = false &#8743; (applyDelegatedTransfer true true true &quot;cid-child-full&quot; 600 none ds).delegated_to_cid = none) &#8743; tierBExecutionAdmitted 1002 1001 = false &#8743; tierBExecutionAdmitted 1001 1001 = true &#8743; (let f_secret : RawAstFile := { raw_abs_path := &quot;/srv/demo/corp/billing_secret.py&quot; raw_username := &quot;acct_alpha&quot; raw_source_body := &quot;def proprietary_pricing_engine(x): return x * 42&quot; language_ext_id := 1 line_ending_id := 1 spans := [{ sym_index := 1, parent_index := 0, raw_identifier := &quot;proprietary_pricing_engine&quot;, node_kind := .funcDef, start_line := 1, end_line := 1, nesting_depth := 0 }] } let f_public : RawAstFile := { raw_abs_path := &quot;/tmp/demo/public_demo.py&quot;</code></pre>
+      <pre class="sig"><code>theorem witness_trust_pin_and_scrub_noninterference : (let ds : DelegationState := { is_held := true, owner_cid := &quot;cid-parent&quot;, delegated_to_cid := some &quot;cid-child-full&quot; fencing_token := 3, expires_ns := 500 } delegatedTransferAdmitted true true true &quot;cid-child&quot; ds = false &#8743; (applyDelegatedTransfer true true true &quot;cid-child-full&quot; 600 none ds).delegated_to_cid = none) &#8743; tierBExecutionAdmitted 1002 1001 = false &#8743; tierBExecutionAdmitted 1001 1001 = true &#8743; (let f_secret : RawAstFile := { raw_abs_path := &quot;/srv/demo/corp/billing_secret.py&quot; raw_username := &quot;acct_alpha&quot; raw_source_body := &quot;def proprietary_pricing_engine(x): return x * 42&quot; language_ext_id := 1 line_ending_id := 1 spans := [{ sym_index := 1, parent_index := 0, raw_identifier := &quot;proprietary_pricing_engine&quot;, node_kind := .funcDef, start_line := 1, end_line := 1, nesting_depth := 0 }] } let f_public : RawAstFile := { raw_abs_path := &quot;/tmp/demo/public_demo.py&quot; raw_username := &quot;acct_beta&quot; raw_source_body := &quot;def public_demo_fn(y): return y + 1&quot; language_ext_id := 1 line_ending_id := 1 spans := [{ sym_index := 1, parent_index := 0, raw_identifier := &quot;public_demo_fn&quot;, node_kind := .funcDef, start_line := 1, end_line := 1, nesting_depth := 0 }] } scrubFileStrict f_secret = scrubFileStrict f_public &#8743; (scrubFileStrict f_secret).copied_source_bytes = 0)</code></pre>
     </article>
     </section>
   </main>

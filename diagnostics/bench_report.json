@@ -4,27 +4,34 @@
   "python_version": "3.13.13",
   "platform": "Windows AMD64",
   "cpu_count": 12,
-  "total_duration_sec": 11.203,
+  "total_duration_sec": 15.74,
   "axis1_hook_startup": {
     "axis": "hook_startup_latency",
-    "spawn_trials": 15,
+    "spawn_trials": 50,
+    "warmup_trials_discarded": 5,
+    "interleaved": true,
+    "flags": [
+      "-I",
+      "-S",
+      "-O"
+    ],
     "inproc_trials": 200,
     "profile_a_s_o_ms": {
-      "p50": 63.866,
-      "p95": 67.011,
-      "p99": 67.782
+      "p50": 48.687,
+      "p95": 53.648,
+      "p99": 55.541
     },
     "default_python_ms": {
-      "p50": 67.966,
-      "p95": 70.684,
-      "p99": 72.915
+      "p50": 54.643,
+      "p95": 57.281,
+      "p99": 58.161
     },
     "inproc_pretool_ms": {
-      "p50": 1.75,
-      "p95": 2.119,
-      "p99": 3.092
+      "p50": 1.424,
+      "p95": 1.503,
+      "p99": 1.57
     },
-    "startup_reduction_pct": 6.03
+    "startup_reduction_pct": 10.9
   },
   "axis2_concurrency_scaling": {
     "axis": "concurrency_scaling",
@@ -34,7 +41,7 @@
         "occ_granted": 1,
         "occ_rejected": 1,
         "occ_split_brain_events": 0,
-        "occ_wall_ms": 40.745,
+        "occ_wall_ms": 47.668,
         "unguarded_lost_updates": 1,
         "drain_child_violations": 0
       },
@@ -43,7 +50,7 @@
         "occ_granted": 1,
         "occ_rejected": 3,
         "occ_split_brain_events": 0,
-        "occ_wall_ms": 58.208,
+        "occ_wall_ms": 53.33,
         "unguarded_lost_updates": 3,
         "drain_child_violations": 0
       },
@@ -52,7 +59,7 @@
         "occ_granted": 1,
         "occ_rejected": 7,
         "occ_split_brain_events": 0,
-        "occ_wall_ms": 65.675,
+        "occ_wall_ms": 88.509,
         "unguarded_lost_updates": 7,
         "drain_child_violations": 0
       },
@@ -61,7 +68,7 @@
         "occ_granted": 1,
         "occ_rejected": 15,
         "occ_split_brain_events": 0,
-        "occ_wall_ms": 93.771,
+        "occ_wall_ms": 119.531,
         "unguarded_lost_updates": 15,
         "drain_child_violations": 0
       },
@@ -70,7 +77,7 @@
         "occ_granted": 1,
         "occ_rejected": 31,
         "occ_split_brain_events": 0,
-        "occ_wall_ms": 329.808,
+        "occ_wall_ms": 1031.665,
         "unguarded_lost_updates": 31,
         "drain_child_violations": 0
       }
@@ -81,14 +88,14 @@
     "stale_pid_fencing_recovery": {
       "recovered": true,
       "fencing_token_monotonic": true,
-      "reap_ms": 16.848
+      "reap_ms": 17.001
     },
     "worktree_merge_queue": {
       "parallel_worktrees": 4,
       "merged_ok": 4,
       "commits_preserved": 4,
-      "total_wall_ms": 3221.251,
-      "mean_merge_ms": 2039.81
+      "total_wall_ms": 3060.979,
+      "mean_merge_ms": 1927.452
     }
   },
   "axis3_kv_cache_preservation": {
@@ -119,5 +126,5 @@
     "premature_clear_rejected": true,
     "recovered_after_clean_check": true
   },
-  "markdown_table": "| Benchmark Axis | Metric | conv-mesh (Measured) | Baseline / Unguarded |\n| :--- | :--- | :--- | :--- |\n| 1. Hook Cold Start | PreToolUse P50 / P95 (`-S -O`) | 63.866 ms / 67.011 ms (in-proc 1.75 ms) | 67.966 ms default Python (6.03% slower) |\n| 2a. Lockfile OCC (N=32) | Split-brain / lost writes | 0 across N=2..32 (329.808 ms @ N=32) | 57 lost updates across unguarded waves |\n| 2b. Drain & Worktrees | Drain violations / Parallel merges | 0 violations; 4/4 merges (2039.81 ms avg); stale PID reaped in 16.848 ms | Uncoordinated shared tree / stale lockfile |\n| 3. KV-Cache Hygiene | Prefix-preserved turns (20 turns) | 95.0% preserved (32.0 est. tokens; 1 unread-once ask) | 0.0% preserved (1465.0 est. tokens; 97.82% reduction) |\n| 4. Fault Containment | Cascading jobs blocked on VRAM leak | 8/8 blocked (100.0%); clean recovery=True | 0/8 blocked (0.0% containment) |"
+  "markdown_table": "| Benchmark Axis | Metric | conv-mesh (Measured) | Baseline / Unguarded |\n| :--- | :--- | :--- | :--- |\n| 1. Hook Cold Start | PreToolUse P50 / P95 (`-I -S -O`, n=50) | 48.687 ms / 53.648 ms (in-proc 1.424 ms) | 54.643 ms default Python (10.9% slower) |\n| 2a. Lockfile OCC (N=32) | Split-brain / lost writes | 0 across N=2..32 (1031.665 ms @ N=32) | 57 lost updates across unguarded waves |\n| 2b. Drain & Worktrees (`wait+merge`) | Drain violations / Parallel merges | 0 violations; 4/4 merges (1927.452 ms avg); stale PID reaped in 17.001 ms | Uncoordinated shared tree / stale lockfile |\n| 3. KV-Cache Hygiene | Prefix-preserved turns (20 turns) | 95.0% preserved (32.0 est. tokens; 1 unread-once ask) | 0.0% preserved (1465.0 est. tokens; 97.82% reduction) |\n| 4. Fault Containment | Cascading jobs blocked on VRAM leak | 8/8 blocked (100.0%); clean recovery=True | 0/8 blocked (0.0% containment) |"
 }

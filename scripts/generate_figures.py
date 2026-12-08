@@ -2,7 +2,7 @@
 """
 scripts/generate_figures.py
 ===========================
-Generates all 5 scrubbed, deterministic Type-42 vector PDF figures for Paper 3
+Generates all 5 scrubbed, deterministic Type-42 vector PDF figures for ConvMeshSpec
 (`conv-mesh`) directly from `diagnostics/bench_report.json`,
 `diagnostics/z3_crosscheck_report.json`, and `lean4/ConvMeshSpec/AxiomCheck.lean`.
 
@@ -441,12 +441,15 @@ def build_fig1(out_dir: Path, bench: Dict[str, Any]) -> Path:
     iso_vals = [iso["p50"], iso["p95"], iso["p99"]]
     std_vals = [std["p50"], std["p95"], std["p99"]]
 
-    b1 = ax1.bar(x - w / 2, iso_vals, w, label="conv-mesh (python -S -O)", color=C_BLUE, edgecolor=C_DARK, lw=0.6)
+    flags_str = " ".join(a1.get("flags", ["-I", "-S", "-O"]))
+    b1 = ax1.bar(x - w / 2, iso_vals, w, label=f"conv-mesh (python {flags_str})", color=C_BLUE, edgecolor=C_DARK, lw=0.6)
     b2 = ax1.bar(x + w / 2, std_vals, w, label="Default python", color=C_ORANGE, edgecolor=C_DARK, lw=0.6)
     ax1.set_xticks(x)
     ax1.set_xticklabels(metrics)
     ax1.set_ylabel("Cold-Start Latency (ms)")
-    ax1.set_title(f"(a) Subprocess PreToolUse Cold Start (n={a1['spawn_trials']})")
+    warmup_n = a1.get("warmup_trials_discarded", 0)
+    warmup_note = f", {warmup_n} warmup" if warmup_n else ""
+    ax1.set_title(f"(a) Subprocess PreToolUse Cold Start (n={a1['spawn_trials']}{warmup_note})")
     ax1.set_ylim(0, max(iso_vals + std_vals) * 1.24)
     ax1.legend(loc="upper left", frameon=True, framealpha=0.92)
     for bars in (b1, b2):
@@ -510,7 +513,7 @@ def build_fig2(out_dir: Path, bench: Dict[str, Any]) -> Path:
     note = (
         f"Stale PID reap: {reap['reap_ms']:.1f} ms (monotonic={reap['fencing_token_monotonic']})\n"
         f"Worktree queue: {mq['commits_preserved']}/{mq['parallel_worktrees']} commits preserved\n"
-        f"Mean merge: {mq['mean_merge_ms']:.1f} ms | Total lost writes: 0"
+        f"Mean wait+merge: {mq['mean_merge_ms']:.1f} ms | Total lost writes: 0"
     )
     ax2.text(
         0.04,
@@ -613,7 +616,7 @@ def build_fig4(out_dir: Path, bench: Dict[str, Any]) -> Path:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate Paper 3 vector PDF figures.")
+    parser = argparse.ArgumentParser(description="Generate ConvMeshSpec vector PDF figures.")
     parser.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR), help="Target directory for PDF figures.")
     ns = parser.parse_args()
     out_dir = Path(ns.out_dir).expanduser().resolve()
