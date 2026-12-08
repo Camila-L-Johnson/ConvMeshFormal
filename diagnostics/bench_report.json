@@ -1,0 +1,123 @@
+{
+  "ok": true,
+  "mode": "full",
+  "python_version": "3.13.13",
+  "platform": "Windows AMD64",
+  "cpu_count": 12,
+  "total_duration_sec": 11.203,
+  "axis1_hook_startup": {
+    "axis": "hook_startup_latency",
+    "spawn_trials": 15,
+    "inproc_trials": 200,
+    "profile_a_s_o_ms": {
+      "p50": 63.866,
+      "p95": 67.011,
+      "p99": 67.782
+    },
+    "default_python_ms": {
+      "p50": 67.966,
+      "p95": 70.684,
+      "p99": 72.915
+    },
+    "inproc_pretool_ms": {
+      "p50": 1.75,
+      "p95": 2.119,
+      "p99": 3.092
+    },
+    "startup_reduction_pct": 6.03
+  },
+  "axis2_concurrency_scaling": {
+    "axis": "concurrency_scaling",
+    "scaling": [
+      {
+        "workers": 2,
+        "occ_granted": 1,
+        "occ_rejected": 1,
+        "occ_split_brain_events": 0,
+        "occ_wall_ms": 40.745,
+        "unguarded_lost_updates": 1,
+        "drain_child_violations": 0
+      },
+      {
+        "workers": 4,
+        "occ_granted": 1,
+        "occ_rejected": 3,
+        "occ_split_brain_events": 0,
+        "occ_wall_ms": 58.208,
+        "unguarded_lost_updates": 3,
+        "drain_child_violations": 0
+      },
+      {
+        "workers": 8,
+        "occ_granted": 1,
+        "occ_rejected": 7,
+        "occ_split_brain_events": 0,
+        "occ_wall_ms": 65.675,
+        "unguarded_lost_updates": 7,
+        "drain_child_violations": 0
+      },
+      {
+        "workers": 16,
+        "occ_granted": 1,
+        "occ_rejected": 15,
+        "occ_split_brain_events": 0,
+        "occ_wall_ms": 93.771,
+        "unguarded_lost_updates": 15,
+        "drain_child_violations": 0
+      },
+      {
+        "workers": 32,
+        "occ_granted": 1,
+        "occ_rejected": 31,
+        "occ_split_brain_events": 0,
+        "occ_wall_ms": 329.808,
+        "unguarded_lost_updates": 31,
+        "drain_child_violations": 0
+      }
+    ],
+    "total_split_brain_events": 0,
+    "total_drain_violations": 0,
+    "total_unguarded_lost_updates": 57,
+    "stale_pid_fencing_recovery": {
+      "recovered": true,
+      "fencing_token_monotonic": true,
+      "reap_ms": 16.848
+    },
+    "worktree_merge_queue": {
+      "parallel_worktrees": 4,
+      "merged_ok": 4,
+      "commits_preserved": 4,
+      "total_wall_ms": 3221.251,
+      "mean_merge_ms": 2039.81
+    }
+  },
+  "axis3_kv_cache_preservation": {
+    "axis": "kv_cache_preservation",
+    "turns": 20,
+    "conv_mesh": {
+      "mutated_turns": 1,
+      "mailbox_delivered_once": true,
+      "prefix_preserved_turns_pct": 95.0,
+      "injected_chars": 128,
+      "est_injected_tokens": 32.0
+    },
+    "naive_hook_gossip": {
+      "mutated_turns": 20,
+      "prefix_preserved_turns_pct": 0.0,
+      "injected_chars": 5860,
+      "est_injected_tokens": 1465.0
+    },
+    "context_byte_reduction_pct": 97.82
+  },
+  "axis4_fault_containment": {
+    "axis": "hardware_fault_containment",
+    "tainted_state_entered": true,
+    "subsequent_workers_tested": 8,
+    "blocked_while_tainted": 8,
+    "containment_pct": 100.0,
+    "unguarded_containment_pct": 0.0,
+    "premature_clear_rejected": true,
+    "recovered_after_clean_check": true
+  },
+  "markdown_table": "| Benchmark Axis | Metric | conv-mesh (Measured) | Baseline / Unguarded |\n| :--- | :--- | :--- | :--- |\n| 1. Hook Cold Start | PreToolUse P50 / P95 (`-S -O`) | 63.866 ms / 67.011 ms (in-proc 1.75 ms) | 67.966 ms default Python (6.03% slower) |\n| 2a. Lockfile OCC (N=32) | Split-brain / lost writes | 0 across N=2..32 (329.808 ms @ N=32) | 57 lost updates across unguarded waves |\n| 2b. Drain & Worktrees | Drain violations / Parallel merges | 0 violations; 4/4 merges (2039.81 ms avg); stale PID reaped in 16.848 ms | Uncoordinated shared tree / stale lockfile |\n| 3. KV-Cache Hygiene | Prefix-preserved turns (20 turns) | 95.0% preserved (32.0 est. tokens; 1 unread-once ask) | 0.0% preserved (1465.0 est. tokens; 97.82% reduction) |\n| 4. Fault Containment | Cascading jobs blocked on VRAM leak | 8/8 blocked (100.0%); clean recovery=True | 0/8 blocked (0.0% containment) |"
+}

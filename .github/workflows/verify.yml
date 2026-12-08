@@ -1,0 +1,87 @@
+name: Verify ConvMeshSpec, Z3, Figures, Blueprint & PDF
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lean4-and-axiom-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install elan and Lean 4 v4.30.0
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.30.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build ConvMeshSpec and verify AxiomCheck (-DwarningAsError=true)
+        working-directory: lean4
+        run: |
+          lake build
+          lake env lean -DwarningAsError=true ConvMeshSpec/AxiomCheck.lean
+
+      - name: Run 7-vector hostile axiom negative injection suite
+        run: python3 scripts/run_axiom_negative_tests.py
+
+  z3-figures-blueprint-parity:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+
+      - name: Install pinned CI verification dependencies
+        run: python -m pip install --no-cache-dir -r requirements-ci.txt
+
+      - name: Run 12-audit Z3 SMT cross-checks (normal and -O)
+        run: |
+          python diagnostics/z3_smt_crosscheck.py --no-write
+          python -O diagnostics/z3_smt_crosscheck.py --no-write
+
+      - name: Regenerate figures and static blueprint into isolated scratch dir
+        run: |
+          python -O scripts/generate_figures.py --out-dir /tmp/ci_figs
+          python -O scripts/generate_blueprint.py --out-dir /tmp/ci_bp
+
+      - name: Run acyclic parity checker and regression test suite
+        run: |
+          python scripts/check_paper_parity.py
+          python -O scripts/check_paper_parity.py
+          python tests/test_paper3_parity.py -v
+          python -O tests/test_paper3_parity.py -v
+
+  latex-deterministic-pdf:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install TeX Live and Poppler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends latexmk texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-bibtex-extra poppler-utils
+
+      - name: Build 2x bit-identical PDF and verify fonts/warnings
+        working-directory: paper
+        env:
+          SOURCE_DATE_EPOCH: "1704067200"
+        run: |
+          latexmk -C
+          latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex
+          cp main.pdf /tmp/pass1.pdf
+          latexmk -C
+          latexmk -pdf -interaction=nonstopmode -halt-on-error main.tex
+          sha256sum /tmp/pass1.pdf main.pdf
+          cmp /tmp/pass1.pdf main.pdf
+          pdffonts main.pdf
+          ! grep -E "LaTeX Warning: (Reference|Citation).*undefined|Overfull \\\\hbox" main.log

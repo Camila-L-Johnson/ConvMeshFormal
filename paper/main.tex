@@ -1,0 +1,524 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{amsthm}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{placeins}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+
+\ifdefined\DisableLigatures
+  \DisableLigatures[f,-]{encoding = T1, family = tt*}
+\fi
+\ifdefined\pdfsuppressptexinfo
+  \pdfsuppressptexinfo=-1
+\fi
+\ifdefined\pdfinfoomitdate
+  \pdfinfoomitdate=1
+\fi
+\ifdefined\pdftrailerid
+  \pdftrailerid{}
+\fi
+
+\hypersetup{
+  pdftitle={conv-mesh: Formally Verified, Zero-Dependency Concurrency Control for Heterogeneous Multi-Agent Coding Environments},
+  pdfauthor={Camila L. Johnson},
+  pdfcreator={},
+  pdfproducer={},
+  pdfkeywords={Multi-Agent Systems, Concurrency Control, Lean 4, Formal Verification, Model Context Protocol, Agent2Agent Protocol, Optimistic Concurrency Control, Git Worktrees, KV-Cache Preservation}
+}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\DeclareRobustCommand{\leanid}[1]{{\ttfamily\def\_{\textunderscore\allowbreak}#1}}
+\DeclareRobustCommand{\code}[1]{{\ttfamily\def\_{\textunderscore\allowbreak}#1}}
+\setlength{\emergencystretch}{2.5em}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}{Proposition}[section]
+\newtheorem{lemma}{Lemma}[section]
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}[section]
+
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\cmesh}{\texttt{conv-mesh}}
+\newcommand{\cmspec}{\texttt{ConvMeshSpec}}
+
+\title{\cmesh{}: Formally Verified, Zero-Dependency Concurrency Control for Heterogeneous Multi-Agent Coding Environments}
+\author{Camila L. Johnson\\Independent Researcher\\\texttt{Camila.L.Johnson@proton.me}\\ORCID: \href{https://orcid.org/0009-0000-3565-9014}{0009-0000-3565-9014}}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Developers now routinely run several AI coding agents at once across different editors and command-line tools on the same local repository. Without coordination, parallel agents corrupt package lockfiles, collide on Git merges, deadlock behind crashed processes, trigger cascading GPU memory failures, and break LLM prompt caches. Existing multi-agent tools usually require a central manager, custom file editors, or OS-specific sandboxes, leaving independently started cross-editor sessions unprotected. We present \cmesh{} (\texttt{v1.1.1}), a zero-dependency Python 3.11+ standard-library coordination plane built on SQLite Write-Ahead Logging (WAL, with opt-in NATS JetStream). It unifies exclusive SHA-256 optimistic concurrency control (OCC) with monotonic fencing tokens, serialized \texttt{git merge-tree} worktree queues, depth-1 hardware slots with post-release \texttt{TAINTED\_RECOVERY} health checks, unread-once peer mailboxes that protect prompt key-value caches (KV-cache), two-tier SHA-256 repository trust pinning, and zero-telemetry diagnostics (\texttt{conv-mesh-diag/v1}). We prove the protocol core in \cmspec{}, a zero-Mathlib \textsc{Lean 4} (\texttt{v4.30.0}) library spanning 5 domain modules (1,498 domain LOC; 1,640 combined LOC with \texttt{AxiomCheck.lean}). It certifies 14 primary declarations within 26 source theorems (zero \texttt{sorry}, zero custom axioms, 7/7 negative injections blocked) plus 12 dual-query Z3 5.1.0 audits. On clean-room benchmarks ($N=2\text{--}32$), \cmesh{} achieves zero split-brain writes versus 57 unguarded lost updates, zero drain violations, 4/4 preserved parallel commits, 95.0\% KV-cache prefix preservation (97.82\% byte reduction), and 8/8 (100.0\%) GPU fault containment.
+
+\medskip\noindent\textbf{Keywords:} Multi-Agent Systems, Concurrency Control, Lean 4, Formal Verification, Model Context Protocol, Agent2Agent Protocol, Optimistic Concurrency Control, Git Worktrees, KV-Cache Preservation.
+\end{abstract}
+
+%% ============================================================================
+\section{Introduction}\label{sec:intro}
+%% ============================================================================
+
+AI coding tools are moving beyond single-file bug fixes~\cite{jimenez2023swebench,yang2024sweagent,wang2024openhands} toward release-sized changes across dozens of files~\cite{le2025sweevo}. On the SWE-EVO benchmark~\cite{le2025sweevo}, where each task spans an average of 21 files and 874 tests, even strong models struggle. For example, GPT-5.2 drops from 72.80\% on SWE-Bench Verified to 22.92\% on SWE-EVO with SWE-agent, and the best tested setup reaches only 25\%. To finish large tasks faster and keep context windows focused, developers now run several coding agents side by side on the same laptop repository. In daily work, these sessions often come from completely different editors and tools---such as Antigravity, Claude Code, Gemini CLI, Cursor, Codex, Goose, and VS Code.
+
+When independently started sessions edit the same local workstation without a shared coordinator, four practical failure modes appear right away:
+\begin{enumerate}
+  \item \textbf{Silent Lockfile and Git Collisions:} Two agents running package managers or builds at the same time often edit \texttt{Cargo.lock}, \texttt{package-lock.json}, or \texttt{uv.lock} simultaneously. Under naive file writes or uncoordinated Git worktrees, the second write silently erases the first or leaves broken merge conflicts.
+  \item \textbf{Cascading Local Hardware Failures:} Two agents fighting over one GPU, database, or container daemon cause memory contention and stalled serving~\cite{qiu2026maservebench}. Worse, if one worker crashes and leaks gigabytes of GPU video RAM (VRAM), the next waiting job starts right away and crashes out of memory too.
+  \item \textbf{Chat Overload and Broken Prompt Caches:} Across 1,902 multi-agent runs, direct peer-to-peer messaging grows nearly quadratically as team size rises~\cite{destefanis2026coord}. At the same time, stuffing live peer status tables into every tool hook changes the prompt prefix on every turn. That tiny mutation invalidates server-side key-value prompt caches (KV-cache)~\cite{kwon2023vllm,zheng2024sglang} and multiplies token latency and cost.
+  \item \textbf{Untrusted Repo Configs and Telemetry Friction:} Cloning an untrusted repository whose config file runs arbitrary shell commands creates a direct supply-chain attack path. On the flip side, tools that silently upload background telemetry or code snippets are rightfully blocked in commercial and privacy-sensitive workspaces.
+\end{enumerate}
+
+Recent 2025--2026 systems solve important parts of this problem. CoAgent~\cite{lyu2026coagent} allows speculative writes and relies on LLM repair plus undoable saga scripts~\cite{garciamolina1987sagas}. STORM~\cite{liu2026storm} puts one manager in charge of file-versioned optimistic concurrency control (OCC---checking whether a file changed before accepting a write) inside a custom \texttt{file\_editor}. Claim Plane~\cite{nikolaev2026claimplane} introduces planner-declared \texttt{ChangeIntent} pre-write admission with leases, OS worktree locks, and monotonic fencing tokens. Aegis OS~\cite{zhao2026aegisos} provides a 9-crate Rust runtime for Antigravity, Claude Code, and Codex CLI using macOS Seatbelt and Linux Bubblewrap kernel sandboxes plus copy-on-write (CoW) shadow directories. AgentRoom~\cite{cho2026agentroom} enables collaborative editing via Conflict-Free Replicated Data Types (CRDTs) over the Model Context Protocol (MCP), and Compose~\cite{deligiannis2026compose} orchestrates centralized migrations across hundreds of repositories.
+
+Even with these advances, a clear gap remains for \emph{zero-dependency, cross-OS (Windows, macOS, Linux, and WSL2), orchestrator-free} coordination across mixed editors. No prior system unites four needed guarantees at once. First, it needs depth-1 hierarchical hardware slots with post-release \texttt{TAINTED\_RECOVERY} GPU and RAM fault containment. Second, it needs hook-layer KV-cache prefix preservation (\texttt{GOSSIP\_INJECTION=0}). Third, it needs two-tier SHA-256 untrusted-repository config pinning paired with zero-telemetry diagnostic scrubbing. Fourth, it needs unbounded, zero-Mathlib machine-checked \textsc{Lean 4} proofs covering the full protocol state machine.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig0_architecture_dag.pdf}
+  \caption{System architecture and verification overview. (a)~Cross-IDE 3-tier integration stack connecting heterogeneous editors and CLIs over a zero-dependency local concurrency plane with zero outbound telemetry. (b)~True 4-leaf fan-in dependency DAG of the zero-Mathlib \textsc{Lean 4} \texttt{v4.30.0} \cmspec{} library (5 domain modules, 14 primary audited declarations) verified by module-provenance \texttt{AxiomCheck.lean} (7/7 negative injections rejected) and 12 dual-query Z3 5.1.0 audits.}
+  \label{fig:arch}
+\end{figure}
+
+\noindent\textbf{Contributions.}
+This paper presents and formally verifies the core protocol of \cmesh{} \texttt{v1.1.1} (Fig.~\ref{fig:arch}):
+\begin{itemize}
+  \item \textbf{Zero-Dependency Cross-IDE Concurrency Plane (Section~\ref{sec:arch}):} A pure Python 3.11+ standard-library tool (\texttt{dependencies = []}) built on SQLite Write-Ahead Logging (WAL) \texttt{BEGIN IMMEDIATE} locks, with opt-in NATS JetStream for clusters. It combines exclusive SHA-256 OCC and monotonic fencing tokens on 10 default lockfiles with serialized \texttt{git merge-tree --write-tree} worktree queues. It also adds depth-1 hierarchical compute slots (\texttt{EXCLUSIVE\_DRAIN}, \texttt{TAINTED\_RECOVERY}), unread-once peer mailboxes, and an honest \textbf{3-tier cross-IDE enforcement taxonomy} covering 7 first-class hosts plus one-click \texttt{--ide generic} stdio and Agent-to-Agent (A2A) fallback.
+  \item \textbf{Zero-Telemetry Trust and \texttt{conv-mesh-diag/v1} (Section~\ref{sec:trust}):} Strict zero outbound telemetry paired with two-tier SHA-256 repository trust pinning. Users who want to report a bug can generate a voluntary, human-reviewed \texttt{conv-mesh-diag/v1} bundle ($\le 128\text{ KB}$) via \texttt{conv-mesh-hook support-bundle} that keeps editor schema shapes and 6-language Abstract Syntax Tree (AST---the structural outline of source code) topology while copying zero source characters.
+  \item \textbf{Zero-Mathlib \textsc{Lean 4} Proofs and Z3 Audits (Section~\ref{sec:formal}):} \cmspec{} (\texttt{v4.30.0}) needs zero Mathlib downloads and compiles in under 5 seconds on a laptop with \texttt{-DwarningAsError=true}. Across 5 domain modules (1,498 domain LOC; 1,640 combined LOC), it certifies 14 primary declarations within 26 source theorems, including pure-reachability mutual exclusion, sticky taint persistence, and a non-circular Goguen--Meseguer~\cite{goguen1982noninterference} privacy proof. Every proof is audited by module-provenance \texttt{AxiomCheck.lean} (7/7 hostile injections blocked) and 12 theorem-level dual-query Z3~\cite{demoura2008z3} Satisfiability Modulo Theories (SMT) checks.
+  \item \textbf{Expanded Literature Matrix and 4-Axis Benchmarks (Sections~\ref{sec:related} and~\ref{sec:eval}):} A full-text provenance-verified comparison against 21 primary 2025--2026 academic works and 6 real-world open-source tools, paired with steel-manned counter-arguments, composable ecosystem positioning, clean-room benchmarks ($N=2\text{--}32$ workers), an acyclic parity checker, and an interactive HTML5 proof blueprint.
+\end{itemize}
+
+\noindent\textbf{How to Read This Paper.}
+Each major section opens with plain-language intuition before diving into formal notation. Software engineers looking for practical setup and cross-IDE trade-offs can read Sections~\ref{sec:arch}--\ref{sec:trust} and~\ref{sec:eval} directly. Researchers focused on related work and positioning should inspect Section~\ref{sec:related} and Sections~\ref{sec:counterarguments}--\ref{sec:ecosystem_ack}. Formal-methods reviewers can jump straight to Section~\ref{sec:formal} and the Rosetta Stone table (Table~\ref{tab:rosetta}).
+
+%% ============================================================================
+\section{Notation, Provenance-Verified Comparison, and Related Work}\label{sec:related}
+%% ============================================================================
+
+To keep technical terms clear across databases, Git worktrees, prompt caching, and security proofs, Table~\ref{tab:notation} lists every core symbol in plain language.
+
+\begin{table}[t]
+\centering
+\caption{Canonical notation reference across protocol state machines, formal proofs, and evaluation axes.}
+\label{tab:notation}
+\footnotesize
+\begin{tabular}{@{}L{2.8cm}L{4.1cm}L{7.2cm}@{}}
+\toprule
+Symbol / Term & Domain & Definition and Disambiguation \\
+\midrule
+$g \in \N$, $\mathrm{tok} \in \N$ & Fencing sequence & Monotonic SQLite WAL counter \texttt{global\_fence} ($g$) and lease token $\mathrm{tok} > 0$; stale holders satisfy $\mathrm{tok} < g$. \\
+$\mathrm{sha}_{\mathrm{obs}}, \mathrm{sha}_{\mathrm{cur}}$ & Lockfile OCC & SHA-256 content digests checked atomically before granting or committing a hard-exclusive manifest write. \\
+$\mathrm{tip}, b_{\mathrm{obs}} \in \N$ & Worktree merge queue & Monotonic target-branch commit index ($\mathrm{tip}$) and worker CAS baseline ($b_{\mathrm{obs}} = \mathrm{tip}$ required at commit). \\
+$T, U \in \N$ & KV-cache trajectory & Total agent tool-call turns ($T$) and active unread/conflict event turns ($U \le T$); preserved turns $= T - U$. \\
+$k \in \N$ & Fault containment & Number of subsequent FIFO waiters attempting to claim a \texttt{TAINTED\_RECOVERY} slot. \\
+Tier A / Tier B & Trust boundary & Passive declarative \texttt{.conv\_mesh.toml} (Tier A) vs.\ SHA-256 user-pinned executable overrides (Tier B). \\
+Tier 1 / 2 / 3 & IDE capability model & Involuntary Pre/Post hooks+MCP (Tier 1) vs.\ cooperative MCP+rules (Tier 2) vs.\ generic stdio/A2A (Tier 3). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Provenance-Verified Comparison Against 2025--2026 Academic and OSS Systems}
+
+Table~\ref{tab:baselines} compares \cmesh{} against 13 baseline rows spanning 21 primary 2025--2026 academic studies and 6 widely used open-source tools. Every academic figure comes directly from 21 primary PDFs checked with automated verbatim-quote and page-level provenance verification (21/21 records verified across our initial 6-paper and expanded 15-paper sweeps, 0 rejected, 0 ungrounded fields).
+
+\begin{table}[!p]
+\centering
+\caption{Comparison of \cmesh{} (\texttt{v1.1.1}) against representative 2025--2026 academic systems and real-world OSS tooling. All academic metrics are verified against decomposed primary PDFs.}
+\label{tab:baselines}
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{0.96}
+\scriptsize
+\begin{tabular}{@{}L{2.75cm}L{3.75cm}L{2.65cm}L{1.45cm}L{1.30cm}L{1.35cm}L{1.65cm}@{}}
+\toprule
+System / Study & Coordination / Isolation Mechanism & OS / Runtime Scope & Cross-IDE Hooks & HW Taint Gate & KV Prefix Thm. & Formal Proofs \\
+\midrule
+Claim Plane~\cite{nikolaev2026claimplane} & Pre-write \code{ChangeIntent}, Dynamic Scope, leases, OS lock, fencing, Git CAS & Python / MCP / SQLite; Linux-first strict broker & Adapter only & No & No & Informal sketch \\
+\addlinespace[2pt]
+Aegis OS~\cite{zhao2026aegisos} & Rust MCP+A2A runtime, Seatbelt / \code{bwrap}, CoW shadows, LCS Diff3, L7 proxy / DLP & 9-crate Rust daemon; macOS / Linux (no Win) & MCP / A2A (3 IDEs) & No & CAS IPC only & None (80-atk) \\
+\addlinespace[2pt]
+AgentRoom~\cite{cho2026agentroom} & Voluntary MCP claim / broadcast tools on \code{pycrdt} CRDT shared workspace & MCP + CRDT (NeurIPS 2026) & Voluntary MCP & No & No & None \\
+\addlinespace[2pt]
+S-Bus~\cite{khan2026sbus} & HTTP \code{DeliveryLog} auto read-set OCC (Observable-Read Isolation) & HTTP middleware (0/427k Type-I) & No & No & No & TLAPS / TLC / Dafny \\
+\addlinespace[2pt]
+Token Coherence~\cite{parakhin2026tokencoherence} & MESI lazy artifact invalidation (84--95\% sync token cut) & LangGraph / CrewAI / AutoGen & No & No & Sync tokens only & Bounded TLA+ \\
+\addlinespace[2pt]
+CAID~\cite{geng2026caid} / AECP~\cite{xue2026aecp} & Centralized worktree delegation / artifact-exclusive contracts (-95\% relay) & Python leader--worker harnesses & No & No & No & AST check (AECP) \\
+\addlinespace[2pt]
+CoAgent~\cite{lyu2026coagent} / STORM~\cite{liu2026storm} & MTPO speculative writes + sagas / single-manager file OCC & Shared state / custom editor & No & No & No & None \\
+\addlinespace[2pt]
+Atomix~\cite{mohammadi2026atomix} / Agent libOS~\cite{zhang2026agentlibos} & Progress-aware Saga tool settlement / 3-plane capability+IFC substrate & Tool wrapper / single-tree Python & No & No & No & Semantics / spec \\
+\addlinespace[2pt]
+Lean4Agent~\cite{wang2026lean4agent} / FormalClaw~\cite{lou2026formalclaw} & Dependent-type Lean 4 workflow graphs / verifier-checked msg contracts & Offline workflow / ClawArena & No & No & No & Lean 4 (workflow) \\
+\addlinespace[2pt]
+Signed, Sealed, Leaked~\cite{yichiet2026signed} & Ephemeral data-free germline execution for signed MCP tools (0/153 leaks) & MCP tool runtime isolation & MCP runtime & No & No & Sink non-interf. \\
+\addlinespace[2pt]
+ParallACT~\cite{mediratta2026parallact} / Harness Eng.~\cite{barbaste2026harness} & 155-task multi-principal bench (62\%$\to$16\%); 11-harness source audit & Diagnostic bench / cross-IDE audit & Diagnoses gap & No & Audits caches & Calls for formal \\
+\addlinespace[2pt]
+When Coord.~\cite{destefanis2026coord} / Compose~\cite{deligiannis2026compose} / MAServe~\cite{qiu2026maservebench} / SWE-EVO~\cite{le2025sweevo} & Temporal coord.\ audit; 350-repo migrations; GPU serving bench; 21-file SE bench & Empirical studies & No & No & No & None \\
+\addlinespace[2pt]
+OSS Tools (\code{mcp\_agent\_mail\_rust}, \code{worktree-mcp}, \code{beads}, \code{Superset}, \code{claude-squad}, \code{Nimbalyst}) & Rust MCP+Git \code{pre-commit} guard \& flat \code{build\_slots}; worktree UIs & Rust / Go / TS / Electron; mixed OS & Late (git commit) & Flat slots (no taint) & No & None \\
+\addlinespace[2pt]
+\textbf{\cmesh{} (Ours)} & \textbf{SQLite WAL / NATS OCC + fencing + merge-tree CAS + slots + mailbox + trust} & \textbf{0-dep Python stdlib; Win / Mac / Linux / WSL2} & \textbf{3-Tier (7+ IDEs)} & \textbf{Yes (8/8)} & \textbf{Yes (Lean T10)} & \textbf{Lean 4 (14) + Z3 (12)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Related Work}
+
+\noindent\textbf{Why Production Harnesses Need External Coordination.}
+Early multi-agent frameworks such as AutoGen~\cite{wu2023autogen} and MetaGPT~\cite{hong2023metagpt} ran role-based teams inside one monolithic Python runtime. Meanwhile, coding harnesses like SWE-agent~\cite{yang2024sweagent} and OpenHands~\cite{wang2024openhands} pushed repository-level repair on SWE-bench~\cite{jimenez2023swebench} and SWE-EVO~\cite{le2025sweevo}. A 2026 source-code study of eleven production coding harnesses (Harness Engineering~\cite{barbaste2026harness}) uncovers three striking facts. First, 0 of 11 production harnesses import general agentic frameworks or code vector search. Second, \texttt{SKILL.md} skill files now lead MCP in adoption (9/11 vs.\ 8/11). Third, 8 of 9 multi-agent harnesses keep sub-agent coordination strictly inside one process, leaving separate editor sessions uncoordinated. Benchmark studies confirm why this matters. ParallACT~\cite{mediratta2026parallact} shows that independently prompted agents drop sharply on conflicting tasks (Claude Code with Opus 4.8 falls from 62\% to 16\%) and that chat channels recover very little at high token cost. Likewise, Destefanis and Aste~\cite{destefanis2026coord} measure 1,902 multi-agent runs and show that direct messaging scales near-quadratically, while sharing file state cuts output tokens by roughly 42\% at 8 agents.
+
+\noindent\textbf{Four Families of 2025--2026 Multi-Agent Systems.}
+To replace ad-hoc chat with deterministic engineering, recent work splits into four complementary groups:
+\begin{enumerate}
+  \item \emph{Workspace coordinators and collaborative editors:} CoAgent~\cite{lyu2026coagent} uses speculative writes with LLM conflict repair and undoable saga actions~\cite{garciamolina1987sagas}. STORM~\cite{liu2026storm} puts one manager over file-versioned OCC; its Appendix~E explicitly leaves shell-hook interception, same-file AST overlap checks, and multi-principal governance open. CAID~\cite{geng2026caid} delegates async tasks into Git worktrees from a central manager. AECP~\cite{xue2026aecp} replaces free-form chat with harness-checked Knowledge and Contract Artifacts, cutting malicious instruction relay from 95\% to 0\%. Compose~\cite{deligiannis2026compose} automates centralized migrations across 350 repositories. On the lock-free side, CodeCRDT~\cite{pugachev2025codecrdt} (which still sees 5--10\% semantic conflicts) and AgentRoom~\cite{cho2026agentroom} (voluntary MCP claims over \texttt{pycrdt}) focus on live CRDT text convergence.
+  \item \emph{Pre-write admission and transactional runtimes:} Claim Plane~\cite{nikolaev2026claimplane} is our closest lease-and-fencing peer. It combines committed and contingent \texttt{ChangeIntent} declarations with writer leases, OS worktree locks, monotonic fencing tokens, and Git-tree compare-and-swap (CAS---an atomic check-and-update) provenance, backed by a Linux-first strict broker and an informal safety sketch in Section~6.3. S-Bus~\cite{khan2026sbus} formalizes HTTP read-set OCC (Observable-Read Isolation) in TLAPS, TLC, and Dafny, while Atomix~\cite{mohammadi2026atomix} adds progress-aware Saga settlement for external tools.
+  \item \emph{OS-level agent runtimes:} Aegis OS~\cite{zhao2026aegisos} is our closest cross-IDE runtime peer. It is a 9-crate Rust MCP and A2A daemon targeting Antigravity, Claude Code, and Codex CLI. It enforces kernel mandatory access control (MAC) via macOS Seatbelt and Linux Bubblewrap, creates CoW shadow trees, runs two-phase Diff3 merges with \texttt{verify\_cmd}, and injects scoped API secrets through an L7 Data Loss Prevention (DLP) egress proxy. It runs on macOS and Linux only (no Windows) and has no formal proofs. Agent libOS~\cite{zhang2026agentlibos} separates self-evolving tool schemas from capability and information-flow admission inside a single Python process tree.
+  \item \emph{Open-source developer tools:} Production OSS tools include \texttt{mcp\_agent\_mail\_rust} (a compiled Rust MCP/REST mailbox with SQLite/Git logs, a late \texttt{git pre-commit} reservation guard, and flat \texttt{build\_slots}), \texttt{beads}/\texttt{BeadHub}, \texttt{worktree-mcp}, \texttt{claude-squad}, \texttt{Superset}, and \texttt{Nimbalyst}.
+\end{enumerate}
+We do not claim to invent OCC, fencing tokens, or cross-IDE MCP routing alone. Instead, \cmesh{} fills an un-scooped niche: zero-dependency pure-Python cross-OS execution (including Windows and WSL2) with synchronous 3-tier IDE hooks closing STORM Appendix~E. It pairs those hooks with hierarchical hardware-taint containment, KV-cache prefix invariance, repo trust pinning, and unbounded \textsc{Lean 4} proofs.
+
+\noindent\textbf{Classical Concurrency Foundations and Agent Protocols.}
+Our protocol draws on classic distributed-systems results: Kung and Robinson's OCC~\cite{kung1981occ}, Lamport's monotonic logical ordering~\cite{lamport1978clocks}, Gray and Cheriton's time-to-live (TTL) leases~\cite{gray1989leases}, Herlihy and Wing's linearizability~\cite{herlihy1990linearizability}, and Berenson et al.'s SQL isolation critique~\cite{berenson1995isolation}. We adapt these tools to local workstations where agent processes crash abruptly and live operating-system process identifiers (PIDs) must be separated from dead processes. At the interoperability layer, Ehtesham et al.~\cite{ehtesham2025protocols} survey MCP and A2A; \cmesh{} runs as a zero-daemon stdio MCP server with an opt-in local A2A Agent Card and mailbox bridge.
+
+\noindent\textbf{KV-Cache Preservation, Hardware Contention, Security, and Formal Proofs.}
+Modern LLM servers depend on prefix KV-cache reuse, including PagedAttention~\cite{kwon2023vllm}, SGLang RadixAttention~\cite{zheng2024sglang}, and the provider cache boundaries cataloged in Table~17 of~\cite{barbaste2026harness}. At the hardware layer, MAServeBench~\cite{qiu2026maservebench} shows how multi-agent teams create GPU and NPU memory bottlenecks. Token Coherence~\cite{parakhin2026tokencoherence} trims framework broadcast tokens via bounded TLA+ MESI invalidation, and Aegis OS~\cite{zhao2026aegisos} shrinks IPC payloads with content-addressable storage URIs. \cmesh{} takes an orthogonal step: it formally proves \emph{IDE hook-layer} prefix-cache preservation (\texttt{GOSSIP\_INJECTION=0}) and blocks cascading local GPU/RAM failures via post-release \texttt{TAINTED\_RECOVERY}. On security, Signed, Sealed, Leaked~\cite{yichiet2026signed} proves runtime germline sink non-interference for signed MCP tools. We complement that runtime defense with pre-execution two-tier SHA-256 repository config pinning and Goguen--Meseguer~\cite{goguen1982noninterference} privacy proofs for zero-code diagnostic scrubbing. Finally, while Lean4Agent~\cite{wang2026lean4agent} and FormalClaw~\cite{lou2026formalclaw} apply \textsc{Lean 4}~\cite{moura2021lean4} to workflow graphs and message contracts, \cmspec{} answers Harness Engineering's call for formally verified policy-as-code harnesses (\cite{barbaste2026harness}, Section~17.2) by mechanizing our entire local OS, Git, hardware, cache, and trust state machine in zero-Mathlib \textsc{Lean 4} cross-checked with Z3~\cite{demoura2008z3}.
+
+%% ============================================================================
+\section{Architecture of \cmesh{} \texttt{v1.1.1} and 3-Tier Cross-IDE Model}\label{sec:arch}
+%% ============================================================================
+
+\cmesh{} ships as a zero-dependency Python $\ge 3.11$ standard-library package (\texttt{dependencies = []}, Apache-2.0). It provides three lightweight command-line entrypoints: \texttt{conv-mesh-mcp} (an 11-tool stdio MCP server with a bounded 8-worker pool and a 4-panel HTML side pane), \texttt{conv-mesh-hook} (a sub-70\,ms cold-start CLI for editor hooks, workspace health audits, local telemetry export, voluntary \texttt{support-bundle} capture, and repository trust pinning), and \texttt{conv-mesh-triage} (a local trace-replay triage CLI for \texttt{conv-mesh-diag/v1} bundles).
+
+\subsection{Honest 3-Tier Cross-IDE Integration Taxonomy}
+
+Many developer tools claim to be ``IDE-agnostic'' when they only speak MCP. That wording hides a real safety difference: some editors let a hook block a bad file edit automatically before it runs, while others rely on the model remembering to call an MCP tool. To be completely transparent, \cmesh{} classifies every editor into one of three capability tiers (Table~\ref{tab:ide_tiers}). All three tiers share the exact same local SQLite WAL (or opt-in NATS JetStream) database simultaneously on one machine.
+
+\begin{table}[t]
+\centering
+\caption{Honest 3-tier cross-IDE capability model in \cmesh{} \texttt{v1.1.1}. Non-destructive installers preserve existing user hooks, MCP servers, and delimited instruction blocks.}
+\label{tab:ide_tiers}
+\footnotesize
+\begin{tabular}{@{}L{2.3cm}L{2.9cm}L{4.5cm}L{4.4cm}@{}}
+\toprule
+Capability Tier & Target Hosts & Native Integration Mechanism & Honest Enforcement Boundary \\
+\midrule
+\textbf{Tier 1:} Auto Hooks + MCP & Antigravity, Claude Code, Gemini CLI, Cursor & \texttt{conv-mesh-hook init} merges JSON hooks, stdio MCP config, and 6 skills/rules; \texttt{wire\_adapter.py} translates host schemas. & Synchronous \texttt{PreToolUse} deny/advisory guards run involuntarily across shell and file writes; Cursor wires \texttt{beforeShellExecution}, \texttt{preToolUse}, \texttt{afterFileEdit}, and \texttt{afterShellExecution}. \\
+\addlinespace[2pt]
+\textbf{Tier 2:} Coop.\ MCP + Rules & Codex CLI, Goose, VS Code & Auto-generates stdio MCP configs (\texttt{.mcp.json}, \texttt{.codex/*.toml}, \texttt{.goose/*.yaml}, \texttt{.vscode/mcp.json}) + skills or delimited rule blocks. & Host lacks native synchronous \texttt{PreToolUse} deny hooks in the installer; coordination is cooperative via agent MCP tool calls. \\
+\addlinespace[2pt]
+\textbf{Tier 3:} Generic Stdio / A2A & Windsurf, Zed, Cline, Roo Code, JetBrains, Neovim, Aider & One-click \texttt{--ide generic} emits stdio MCP templates, opt-in local A2A Agent Card config, and \texttt{conv-mesh-hook} shell wrappers (\texttt{"generic"} schema fallback). & Identity falls back cleanly to \texttt{CONV\_MESH\_HOLDER\_ID} or \texttt{pid\_<ppid>}; enforcement is cooperative unless wrapped by host pre-command hooks. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Core Coordination Mechanisms}
+
+\cmesh{} solves multi-agent collisions using five small, composable building blocks:
+\begin{enumerate}
+  \item \textbf{Dual-Mode File Leases (Advisory vs.\ Hard-Exclusive Lockfiles):} \emph{What it solves:} preventing lost updates without slowing down normal edits. Regular source files use lightweight advisory leases (45\,s default TTL) that show peers who is editing what without blocking them. Ten fragile lockfiles (\code{Cargo.lock}, \code{package-lock.json}, \code{pnpm-lock.yaml}, \code{yarn.lock}, \code{uv.lock}, \code{poetry.lock}, \code{go.sum}, \code{Gemfile.lock}, \code{composer.lock}, \code{flake.lock}) plus user-configured manifests use \emph{hard-exclusive} leases. These serialize through SQLite WAL \code{BEGIN IMMEDIATE} transactions with monotonic fencing tokens and SHA-256 content-digest OCC checks.
+  \item \textbf{Serialized Git Worktree Merge Queue:} \emph{What it solves:} landing parallel branches cleanly without clobbering \texttt{main}. Parallel agents edit inside isolated linked Git worktrees (\code{git worktree add}). When ready to merge, they claim a serialized \code{merge\_queue} slot and run conflict-free \code{git merge-tree --write-tree} (Git $\ge 2.38$) with CAS branch-tip checks and optional trusted test gates.
+  \item \textbf{Depth-1 Hierarchical Compute Slots and Health-Gated Taint:} \emph{What it solves:} keeping GPU and VM crashes from taking down every waiting agent. Shared local hardware (GPUs, container daemons, test databases) forms depth-1 parent--child trees. Claiming \code{EXCLUSIVE\_DRAIN} on a parent requires zero active children and pauses new child claims. When a worker releases a health-gated slot, a probe checks telemetry finiteness, VRAM delta, free host RAM, and optional custom predicates. Any failed probe locks the slot in \code{TAINTED\_RECOVERY}, blocking every waiting job until a clean probe passes \code{clear\_tainted\_slot}.
+  \item \textbf{Zero-Gossip Unread-Once Peer Mailbox:} \emph{What it solves:} letting peers ask questions without breaking prompt caches. Agents exchange direct asynchronous Q\&A via \code{mesh\_ask\_peer} and \code{mesh\_answer\_peer}. On every normal tool call, \code{PreToolUse} checks a tiny \code{.mailbox\_open} sidecar file before touching SQLite. When no unread message exists, it injects \emph{zero} dynamic bytes (\code{GOSSIP\_INJECTION=0}). When unread asks do arrive, each \code{(msg\_id, recipient\_cid)} pair is logged in \code{mesh\_mailbox\_deliveries} for at-most-once delivery, capped at 3 summaries per turn.
+  \item \textbf{Developer Adoption Ecosystem (\code{v1.1.1}):} \emph{What it solves:} zero-friction onboarding across real stacks. The package ships 8 stack presets (including \code{python-gpu}, \code{rust-cargo}, \code{node-monorepo}, \code{go-service}, and \code{polyglot-ml}), a 6-skill progressive-disclosure pack (\code{--with-skills}), and one-click \code{--ide generic} templates. A read-only readiness auditor (\code{conv-mesh-hook audit}) scores repos from 0 to 100 across 8 checks with CI \code{--min-score} gating. Local optimization metrics support 5 profiles (\code{off}, \code{minimal}, \code{finops}, \code{hardware}, \code{full}) exporting JSON, Markdown, Prometheus, and OTLP/JSON via pure stdlib. Voluntary \code{conv-mesh-hook support-bundle} and \code{conv-mesh-triage} handle zero-code bug triage, while opt-in plugins add a local A2A bridge (\code{a2a://conv-mesh/\allowbreak agent-card.json}) and lazy AST or regex symbol-overlap warnings across Python, Rust, TypeScript/JavaScript, Go, and C/C++.
+\end{enumerate}
+
+%% ============================================================================
+\section{Community-First Trust Architecture and \texttt{conv-mesh-diag/v1}}\label{sec:trust}
+%% ============================================================================
+
+Developers will not adopt a coordination tool if it phones home telemetry or runs untrusted code from cloned repos. \cmesh{} therefore treats user trust as a hard architectural invariant rather than a marketing promise.
+
+\subsection{Zero Outbound Telemetry and Two-Tier Trust Pinning}
+
+\noindent\textbf{Zero Outbound Network Egress.}
+\cmesh{} sends zero background analytics, crash reports, or update pings. Static AST inspection of the entire \texttt{v1.1.1} Python source tree (\texttt{tests/test\_zero\_outbound\_network.py}) verifies zero non-loopback network calls on all default paths:
+\begin{itemize}
+  \item \texttt{mcp/server.py} and \texttt{hooks/wire\_adapter.py} decode strictly local \texttt{file://} URIs (rejecting non-local UNC network shares).
+  \item \texttt{health.py} calls \texttt{socket.gethostname()} purely to name the local workstation.
+  \item \texttt{peer\_discovery.py} enforces a proxy-disabled, redirect-blocked loopback-only opener (\texttt{127.0.0.1} and \texttt{::1}).
+  \item TCP sockets exist solely inside the opt-in Tier-B \texttt{nats\_backend.py} when a user manually enters a cluster NATS URL.
+\end{itemize}
+Every local metric counter stays inside the workstation's SQLite WAL database.
+
+\noindent\textbf{Two-Tier Untrusted-Repository Boundary.}
+Cloning an unfamiliar repository must never execute attacker-controlled shell commands automatically. \cmesh{} splits configuration into two strict tiers. \textbf{Tier A} covers passive settings inside \texttt{.conv\_mesh.toml}: slot names, lockfile lists, bounded \texttt{fnmatch} globs, TTLs, and passive metric profiles. \textbf{Tier B} covers executable overrides stored in \texttt{\$PLUGIN\_DATA/trusted\_repos.toml}: custom \texttt{verify\_commands}, Python provider imports, and storage or NATS transport settings. Tier B entries are ignored unless the repository's \texttt{.conv\_mesh.toml} matches a user-pinned, non-zero SHA-256 digest (\texttt{conv-mesh-hook trust add .}; Theorem~\ref{thm:trust_scrub}(1)).
+
+\subsection{Zero-Code Structural Diagnostic Protocol (\texttt{conv-mesh-diag/v1})}
+
+Refusing automatic telemetry creates a fair engineering question. How can maintainers debug editor hook changes, AST parser misses, or race conditions across diverse private codebases without ever seeing user source code?
+
+We answer this with \texttt{conv-mesh-diag/v1}, a voluntary plain UTF-8 JSON bundle capped at $128\text{ KB}$:
+\begin{enumerate}
+  \item \textbf{Zero-Fast-Path Local Ring:} An always-on 64-event SQLite ring records only slow-path anomalies---denials, OCC blocks, taint transitions, AST parse misses, unknown \texttt{"generic"} wire schemas, and internal exceptions. Clean allows write nothing. Setting \texttt{CONV\_MESH\_DIAG\_CAPTURE=1} expands capture to 256 full reproduction events.
+  \item \textbf{Five Zero-Code Structural Layers:} Under default \code{--redact strict}, zero characters from user source files enter the bundle across all 6 supported languages. Instead, the bundle emits five scrubbed layers:
+  \begin{itemize}
+    \item \emph{Environment and Hook Schema Skeleton:} OS, Python, Git, and SQLite versions, preset diffs (enums, booleans, and TTLs only), and the JSON key names, value types, and nesting depth of editor hook payloads with zero string values.
+    \item \emph{Structural AST Topology:} Anonymized code geometry only (\code{sym\_id}, \code{parent\_id}, \code{node\_kind}, \code{start\_line}, \code{end\_line}, \code{nesting\_depth}, \code{language\_ext}, \code{parser\_backend}, \code{parse\_status}, \code{edit\_line\_ranges}, \code{snippet\_match\_method}, \code{advisory\_outcome}).
+    \item \emph{Protocol Trace:} Canonical state-machine events mapped 1:1 to \cmspec{} transitions.
+    \item \emph{Internal Frames:} Stack frames restricted strictly to \code{conv\_mesh} modules (file, function, line, exception class).
+    \item \emph{Self-Audit Receipt:} A deterministic \code{bug\_fingerprint} plus an automated pre-send privacy check asserting zero absolute paths, zero usernames or hostnames, and zero source bytes.
+  \end{itemize}
+  \item \textbf{Human-Reviewed Submission and Replay:} Users read the plain JSON file and its 15-line Markdown summary locally before choosing whether to attach it to a GitHub issue or email the diagnostic mailbox (with optional PGP encryption). Maintainers then replay the normalized trace directly against \cmspec{} and Z3 invariants to pinpoint protocol bugs versus editor schema drift.
+\end{enumerate}
+
+%% ============================================================================
+\section{Formal Verification in Zero-Mathlib \textsc{Lean 4} and Z3}\label{sec:formal}
+%% ============================================================================
+
+To match \cmesh{}'s lightweight runtime philosophy, \cmspec{} is written in pure \textsc{Lean 4} \texttt{v4.30.0}~\cite{moura2021lean4} using only built-in core \texttt{Init} tactics. It requires \textbf{zero Mathlib downloads} and builds from scratch in under 5 seconds on a standard laptop with \texttt{-DwarningAsError=true}. Across 5 domain modules (1,498 domain LOC) plus 142 LOC in \texttt{AxiomCheck.lean} (1,640 combined LOC), we mechanize 14 primary audited declarations within 26 source theorems, alongside 47 definitions/abbreviations and 26 structures/inductives.
+
+\subsection{Mechanized Protocol Theorems}
+
+Each theorem below starts with a plain-language takeaway explaining what it protects in daily work, followed by the exact formal statement proven in \textsc{Lean 4}.
+
+\begin{theorem}[Hard-Exclusive Manifest Mutual Exclusion and Store Soundness]\label{thm:mutex}
+\emph{Plain-language takeaway: Two agents can never legally hold an exclusive lock on the same lockfile at the same time.} (Mechanized as Lean Thm.~1, \leanid{thm1\_manifest\_mutual\_exclusion}.) Let \code{ManifestReachable (ManifestStoreState.init sha0) st} hold over finite sequences of SQLite WAL \code{BEGIN IMMEDIATE} grants, stale reaps, same-owner renewals, OCC commits, and guarded releases, with monotonic logical clock \code{clock\_ns} and retired lease history \code{closed\_leases}.
+\begin{enumerate}
+  \item Derived purely from \code{ManifestReachable} (with zero external non-overlap hypotheses), any two leases $l_1, l_2 \in \mathrm{allObservedLeases}(\mathrm{st})$ simultaneously active at timestamp $t$ are identical ($l_1 = l_2$, hence $l_1.\mathrm{owner\_cid} = l_2.\mathrm{owner\_cid}$).
+  \item Inductively along every reachable trace, \code{StoreFenceInv st} holds: active leases satisfy $0 < \mathrm{tok} = g$, $\mathrm{acquired\_ns} < \mathrm{expires\_ns}$, and $\mathrm{acquired\_ns} \le \mathrm{clock\_ns}$; \code{LeaseHistoryOrdered} holds across \code{allObservedLeases st}; and every committed write carries $0 < \mathrm{tok} \le g$.
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[Monotonic Fencing Invalidation and Live-PID Guard]\label{thm:fencing}
+\emph{Plain-language takeaway: A slow or frozen agent can never overwrite a newer agent's work, and a peer cannot steal a live process's lease by accident.} (Mechanized as Lean Thms.~2--3, \leanid{thm2\_fencing\_token\_monotonic\_invalidation} and \leanid{thm3\_live\_pid\_release\_protection}.)
+\begin{enumerate}
+  \item Along any reachable execution $s_0 \to^* s \to^* s'$ starting from \code{StoreFenceInv s0}, $s_0.\mathrm{global\_fence} \le s.\mathrm{global\_fence} \le s'.\mathrm{global\_fence}$. Once $s.\mathrm{global\_fence}$ strictly exceeds a stale holder's token $\mathrm{tok}_{\mathrm{stale}}$, \code{occWriteAdmitted} returns \code{false} in every subsequent reachable state $s'$.
+  \item For any foreign caller ($\mathrm{caller\_cid} \ne \mathrm{owner\_cid}$) targeting a live OS process ($\mathrm{holder\_pid} \ne 0$, $\mathrm{pid\_alive} = \mathrm{true}$), \code{externalReleaseAdmitted} returns \code{true} if and only if $\mathrm{force\_live\_pid} = \mathrm{true}$, $0 < \mathrm{presented\_tok}$, and $\mathrm{presented\_tok} = \mathrm{lease\_tok}$.
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[Hierarchical Drain Exclusion, Health-Gated Taint, and Renewal/Reap]\label{thm:slots}
+\emph{Plain-language takeaway: Parent hardware drains stay strictly empty of child jobs, unhealthy GPUs stay tainted across sibling releases until verified clean, and dead leases always recycle cleanly.} (Mechanized as Lean Thms.~4--6, \leanid{thm4\_hierarchical\_drain\_exclusion}, \leanid{thm5\_health\_gated\_tainted\_recovery}, and \leanid{thm6\_monotonic\_lease\_renewal\_and\_reap}.)
+\begin{enumerate}
+  \item Along every reachable depth-1 slot tree trace \code{TreeReachable SlotTreeState.init st}, holding \code{EXCLUSIVE\_DRAIN} implies $\mathrm{active\_children} = 0$, every child claim while draining returns \code{false}, and admitting a fresh drain requires $\mathrm{active\_children} = 0$.
+  \item Under arbitrary parametric hardware thresholds \code{HealthThresholds}, if any release probe fails (non-finite telemetry, excess VRAM delta, low host RAM, or custom probe failure), \code{evalReleaseHealth} enters \code{taintedRecovery}, denies the next FIFO waiter, blocks all $k$ queued waiters ($\mathrm{blockedWaiters}(\mathrm{taintedRecovery}, k) = k$), and makes every \code{TreeStep st (.clearTaint cfg smp) st'} impossible. Moreover, once tainted, no \code{TreeStep} (including sibling \code{releaseChild} transitions) can exit \code{taintedRecovery} except \code{clearTaint} with a verified clean sample.
+  \item Under \code{SlotLeaseStep}, same-owner renewal produces a transition preserving \code{fencing\_token} without shortening expiry ($\mathrm{expires\_ns} \le \max(\mathrm{new\_exp}, \mathrm{expires\_ns})$). Any TTL-expired or dead-PID lease satisfies \code{leaseReapable = true} and admits a \code{reap\_and\_regrant} transition strictly advancing \code{fencing\_token} with positive remaining TTL.
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[Worktree Merge Queue Linearizability and Delegated CAS]\label{thm:merge}
+\emph{Plain-language takeaway: Parallel worktree commits never silently vanish on merge, and handing a lock to a child worker works at most once.} (Mechanized as Lean Thms.~7--8, \leanid{thm7\_merge\_queue\_cas\_linearizability} and \leanid{thm8\_delegated\_cas\_single\_use\_and\_rollback}.)
+\begin{enumerate}
+  \item Along every reachable merge-queue execution \code{MergeReachable MergeQueueState.init st} (and subsequent trace $s \to^* s'$), committed branch length equals the branch tip ($\mathrm{merged\_branches.length} = \mathrm{tip}$), all committed branch IDs remain pairwise distinct (\code{AllDistinct}), and $\mathrm{st.tip} \le \mathrm{st'.tip}$. Every admitted commit holds \code{merge\_queue}, sees zero peer manifest locks, has zero dirty conflicts, passes verification, and satisfies CAS equality $b_{\mathrm{obs}} = \mathrm{tip}$.
+  \item Over exact \code{String} conversation IDs, every admitted lineage transfer checks delegation enabled, held state, exact full-CID equality (blocking prefix spoofing such as \code{"cid-child"} $\ne$ \code{"cid-child-full"}), PID transferability, and SHA-256 OCC match. Without fresh re-delegation, transfer clears delegation to \code{none}, increments \code{fencing\_token}, preserves monotonic expiry, and rejects every subsequent \code{next\_cid}. Any failed transfer rolls back atomically.
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[At-Most-Once Mailbox Wakeup and Zero-Gossip KV-Cache Invariance]\label{thm:kv}
+\emph{Plain-language takeaway: Peer questions appear once when needed and stay completely silent on quiet turns so LLM prompt caches keep hitting.} (Mechanized as Lean Thms.~9--10, \leanid{thm9\_mailbox\_at\_most\_once\_bounded\_wakeup} and \leanid{thm10\_zero\_gossip\_prefix\_cache\_invariance}.)
+\begin{enumerate}
+  \item Recording $(\mathrm{msg\_id}, \mathrm{recipient\_cid})$ in \code{DeliveryLedger} causes all later \code{mailbox\allowbreak Deliver\allowbreak Admitted} checks to return \code{false} even after arbitrary subsequent deliveries \code{suffix} are prepended. Closed, non-target, or expired messages return \code{false}, and per-hook batch counts satisfy $\mathrm{mailboxBatchCount}(u) \le \min(u, 3)$.
+  \item When \code{gossip\_injection = false}, every quiet turn ($u = 0$, no conflict notice) injects exactly $0$ dynamic hook bytes. Across any $T$-turn trace \code{turns} with $U = \mathrm{activeEventCount}(\mathrm{turns})$, $\mathrm{preservedTurnCount} + U = T$ and $\mathrm{totalInjectedBytes}(\mathrm{false}, g, b, \mathrm{turns}) = U \cdot b$, giving an exact prefix-preservation fraction $(T-U)/T$ independent of sibling agent count.
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[Two-Tier Trust Pinning and Zero-Code AST Scrubbing Non-Interference]\label{thm:trust_scrub}
+\emph{Plain-language takeaway: Untrusted repos cannot run commands without your SHA-256 approval, and changing your secret source code cannot change a single byte of a scrubbed bug report.} (Mechanized as Lean Thms.~11a--11b, \leanid{thm11a\_two\_tier\_trust\_pin\_execution\_safety} and \leanid{thm11b\_zero\_code\_ast\_scrub\_noninterference}.)
+\begin{enumerate}
+  \item \code{tierBExecutionAdmitted} holds if and only if $0 < \mathrm{pinned\_sha256}$ and $\mathrm{repo\_toml\_sha256} = \mathrm{pinned\_sha256}$. Unpinned or tampered configs are always denied.
+  \item \emph{(Non-Circular Goguen--Meseguer Non-Interference~\cite{goguen1982noninterference}.)} Take any two raw source files $f_1, f_2$ satisfying the non-circular structural predicate \code{SameAstTopology f1 f2} (defined directly on raw file extensions, line endings, and span geometry without referencing \code{scrubSpanStrict}). Even if they differ arbitrarily in private paths, usernames, source bodies, and raw identifiers, strict scrubbing satisfies $\mathrm{scrubFileStrict}(f_1) = \mathrm{scrubFileStrict}(f_2)$ and $\mathrm{copied\_source\_bytes} = 0$.
+\end{enumerate}
+\end{theorem}
+
+\noindent\textbf{Compositional Benchmark and Trust Witnesses.}
+Module 5 (\code{Witnesses.lean}) proves that every theorem is non-vacuous by constructively instantiating all 12 domain theorems (\code{thm1}--\code{thm11b}) on concrete reachable executions. Specifically, \leanid{witness\_four\_axis\_benchmark\_regime} builds reachable manifest-reap, drain-exclusion, and 4-worktree merge-queue traces (\code{tip = 4}, 4 distinct branches) alongside 8/8 GPU cascade blocks on a 2,400\,MB VRAM leak, 19/20 KV-cache preserved turns (128\,B vs.\ 5,860\,B), batch cap $\le 3$, stale-PID reap, and live-PID guard. Likewise, \leanid{witness\_trust\_pin\_and\_scrub\_noninterference} certifies CID prefix-spoof rejection, config-tamper rejection, and proprietary-versus-public AST scrubbing non-interference.
+
+\subsection{Bijective Rosetta Stone, Module-Provenance Axiom Audit, Z3, and Trusted Computing Base}
+
+Table~\ref{tab:rosetta} maps every theorem in this paper 1-to-1 to its \textsc{Lean 4} proof inside \code{ConvMeshSpec/\allowbreak AxiomCheck.lean}, checked automatically by \code{scripts/\allowbreak check\_paper\_parity.py}. Running \code{lake env lean -DwarningAsError=true ConvMeshSpec/\allowbreak AxiomCheck.lean} audits all 14/14 primary declarations plus 352 elaborated \code{.thmInfo}, 465 \code{.defnInfo}, and 29 \code{.recInfo} constants strictly within Lean's three standard axioms \{\code{propext}, \code{Classical.choice}, \code{Quot.sound}\}, closing namespace exemptions on \code{.axiomInfo}/\code{.opaqueInfo} and blocking private-shadow theorems via exact raw-name membership. Seven automated \code{--stdin} hostile-injection tests (\code{scripts/run\_axiom\_negative\_tests.py}) confirm that \code{private axiom}, root \code{axiom}, \code{AxiomAudit}-namespace \code{axiom}, \code{native\_decide}, \code{opaque}, unlisted primary \code{thm*}, and private-unlisted \code{thm*} declarations all fail with explicit \code{AUDIT FAILED:} diagnostics.
+
+As an independent second check, \code{diagnostics/\allowbreak z3\_smt\_crosscheck.py} runs 12 seeded, timeout-bounded dual-query Z3 5.1.0 audits (1-to-1 with Lean Thms.~1--11b) under both normal and \code{python -O} execution. Every audit executes three genuine Z3 solver calls: an \code{unsat} safety refutation, a reachable \code{sat} witness, and a load-bearing guard-removal \code{sat} counterexample (36 solver queries total).
+
+\begin{table}[t]
+\centering
+\caption{Bijective Rosetta Stone mapping paper theorems to standalone zero-Mathlib \textsc{Lean 4} \texttt{v4.30.0} modules (1,498 domain LOC + 142 LOC \texttt{AxiomCheck.lean} = 1,640 combined LOC) and 12 Z3 5.1.0 dual-query audits.}
+\label{tab:rosetta}
+\footnotesize
+\begin{tabular}{@{}L{5.2cm}rL{4.8cm}L{2.7cm}@{}}
+\toprule
+Lean 4 Module & LOC & Audited Primary Declarations (14/14) & Z3 Audit Mirror \\
+\midrule
+\code{FencingAndOCC.lean} & 403 & \leanid{thm1\_manifest\_mutual\_exclusion}, \leanid{thm2\_fencing\_token\_monotonic\_invalidation}, \leanid{thm3\_live\_pid\_release\_protection} & Audits 1--3 (\code{unsat}/\code{sat}/\code{cex}) \\
+\addlinespace[2pt]
+\code{HierarchicalSlotsAndHealth.lean} & 348 & \leanid{thm4\_hierarchical\_drain\_exclusion}, \leanid{thm5\_health\_gated\_tainted\_recovery}, \leanid{thm6\_monotonic\_lease\_renewal\_and\_reap} & Audits 4--6 (\code{unsat}/\code{sat}/\code{cex}) \\
+\addlinespace[2pt]
+\code{MergeQueueAndDelegation.lean} & 240 & \leanid{thm7\_merge\_queue\_cas\_linearizability}, \leanid{thm8\_delegated\_cas\_single\_use\_and\_rollback} & Audits 7--8 (\code{unsat}/\code{sat}/\code{cex}) \\
+\addlinespace[2pt]
+\code{MailboxCacheAndTrust.lean} & 321 & \leanid{thm9\_mailbox\_at\_most\_once\_bounded\_wakeup}, \leanid{thm10\_zero\_gossip\_prefix\_cache\_invariance}, \leanid{thm11a\_two\_tier\_trust\_pin\_execution\_safety}, \leanid{thm11b\_zero\_code\_ast\_scrub\_noninterference} & Audits 9--12 (\code{unsat}/\code{sat}/\code{cex}) \\
+\addlinespace[2pt]
+\code{Witnesses.lean} & 186 & \leanid{witness\_four\_axis\_benchmark\_regime}, \leanid{witness\_trust\_pin\_and\_scrub\_noninterference} & Cross-checked via benchmark JSON \\
+\midrule
+\textbf{Domain / Combined Total} & \textbf{1,498 / 1,640} & \textbf{14 primary decls (26 source thms, 0 Mathlib)} & \textbf{12/12 Z3 5.1.0 PASS} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Honest Trusted Computing Base (TCB) and explicit boundaries outside the \textsc{Lean 4} kernel.}
+\label{tab:tcb}
+\footnotesize
+\begin{tabular}{@{}L{3.5cm}L{2.4cm}L{8.2cm}@{}}
+\toprule
+Layer / Assumption & Assurance Status & Concrete Boundary and Mitigation \\
+\midrule
+\textsc{Lean 4} kernel + standard axioms & Trusted root & \texttt{v4.30.0} kernel, \{\texttt{propext}, \texttt{Classical.choice}, \texttt{Quot.sound}\}, and 142-LOC \texttt{AxiomCheck.lean} (gated by 7 negative injections). \\
+\addlinespace[2pt]
+Python \texttt{conv-mesh} runtime & Tested (not extracted) & \cmspec{} proves protocol state machines; Python SQLite WAL / NATS / Git implementation is validated empirically via unit tests and 4-axis benchmarks rather than formally extracted from Lean. \\
+\addlinespace[2pt]
+SQLite WAL / OS PID / Git atomicity & Runtime contract & Assumes OS file locking, SQLite \texttt{BEGIN IMMEDIATE} serialization, non-wrapping monotonic clocks, and Git $\ge 2.38$ \texttt{merge-tree} atomicity. \\
+\addlinespace[2pt]
+IDE hook invocation (Tiers 1--3) & Host-dependent & Involuntary \texttt{PreToolUse} enforcement applies to Tier 1 hooks; Tier 2/3 hosts rely on cooperative MCP tool usage per installed rules. \\
+\addlinespace[2pt]
+Hardware health probes & Deployment contract & \texttt{TAINTED\_RECOVERY} guarantees containment conditional on the configured \texttt{HealthProvider} accurately observing VRAM/RAM faults. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:tcb} documents our exact Trusted Computing Base (TCB---the small set of components that must be trusted outside the formal proofs) so readers can clearly separate kernel-checked guarantees from runtime assumptions.
+
+%% ============================================================================
+\section{Clean-Room 4-Axis Benchmark Protocol and Empirical Evaluation}\label{sec:eval}
+%% ============================================================================
+
+To measure \cmesh{} reproducibly without private workloads, we run the standalone package's standard-library harness (\texttt{benchmarks/run\_benchmarks.py} in the \cmesh{} distribution) in full mode on a 12-CPU Windows AMD64 workstation with Python \texttt{3.13.13}. The full suite finishes in \texttt{11.203\,s}. Every temporary Git repository, linked worktree, and SQLite WAL database lives in an isolated temporary directory and is deleted on teardown. Table~\ref{tab:bench} summarizes all four benchmark axes directly from \texttt{diagnostics/bench\_report.json} (measured with \texttt{python -S -O}; \texttt{v1.1.1} hardens hook wrappers further to \texttt{python -I -S -O}).
+
+\begin{table}[t]
+\centering
+\caption{Summary of live 4-axis clean-room benchmark measurements for \cmesh{} (\texttt{diagnostics/bench\_report.json}, Python 3.13.13, Windows AMD64, 12 CPUs).}
+\label{tab:bench}
+\footnotesize
+\begin{tabular}{@{}L{2.8cm}L{3.5cm}L{4.2cm}L{3.6cm}@{}}
+\toprule
+Benchmark Axis & Metric & \cmesh{} (Measured) & Baseline / Unguarded \\
+\midrule
+1. Hook Cold Start & PreToolUse P50 / P95 / P99 (\texttt{-S -O}) & 63.866 / 67.011 / 67.782\,ms (in-proc 1.750 / 2.119 / 3.092\,ms) & 67.966 / 70.684 / 72.915\,ms default Python (6.03\% P50 reduction) \\
+\addlinespace[2pt]
+2a. Lockfile OCC ($N=2\text{--}32$) & Split-brain / lost writes; wall time @ $N=32$ & \textbf{0} split-brain across all waves (329.808\,ms @ $N=32$) & \textbf{57} lost updates across unguarded waves (1, 3, 7, 15, 31) \\
+\addlinespace[2pt]
+2b. Drain, Reap \& Worktrees & Drain violations; PID reap; 4-WT merges & \textbf{0} drain violations; stale PID reaped in 16.848\,ms; \textbf{4/4} commits preserved (2039.810\,ms avg) & Uncoordinated shared tree / stale lockfile deadlock \\
+\addlinespace[2pt]
+3. KV-Cache Hygiene (20 turns) & Prefix-preserved turns; est.\ hook tokens & \textbf{95.0\%} preserved (128\,B / 32.0 est.\ tokens; 1 unread-once ask) & \textbf{0.0\%} preserved (5,860\,B / 1465.0 est.\ tokens; \textbf{97.82\%} reduction) \\
+\addlinespace[2pt]
+4. Fault Containment (VRAM leak) & Cascading jobs blocked; clean recovery & \textbf{8/8} blocked (\textbf{100.0\%}); premature clear rejected; clean recovery \texttt{true} & \textbf{0/8} blocked (\textbf{0.0\%} containment) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Axis 1: Subprocess Cold-Start and In-Process Hook Latency}
+
+Agentic editors run lifecycle hooks synchronously before file writes and shell commands, so hook latency must feel instantaneous. Figure~\ref{fig:axis1} compares 15 cold subprocess spawns of \texttt{run\_hook.py pretool} under \texttt{python -S -O} (which skips \texttt{site} initialization) against default \texttt{python}, plus 200 in-process \texttt{evaluate\_payload} calls. Using \texttt{-S -O} lowers median cold-start latency from 67.966\,ms to 63.866\,ms (a 6.03\% P50 reduction; P99 drops from 72.915\,ms to 67.782\,ms), keeping every hook well below the 100\,ms human-perception threshold. Even better, the coordination logic itself takes just 1.750\,ms at P50 (2.119\,ms P95, 3.092\,ms P99). Over 97\% of cold-start time is OS Python interpreter startup rather than SQLite WAL or wire-adapter work, confirming sub-2\,ms cost inside persistent MCP servers.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig1_hook_startup_latency.pdf}
+  \caption{Axis 1 hook latency measurements. (a)~Cold subprocess \texttt{PreToolUse} spawns ($n=15$) comparing \texttt{python -S -O} against default \texttt{python}. (b)~Steady-state in-process \texttt{evaluate\_payload} latency ($n=200$, P50 = 1.75\,ms).}
+  \label{fig:axis1}
+\end{figure}
+
+\subsection{Axis 2: Concurrency Scaling ($N=2\text{--}32$), Fencing Recovery, and Merge Queue}
+
+We sweep $N \in \{2, 4, 8, 16, 32\}$ barrier-synchronized workers racing simultaneously for a shared \texttt{Cargo.lock} file and a parent--child compute slot (\texttt{bench:compute} $\to$ \texttt{bench:gpu\_worker}). Figure~\ref{fig:axis2} summarizes four key outcomes:
+\begin{itemize}
+  \item \textbf{Lockfile OCC Integrity:} At every wave size $N$, \cmesh{} grants exactly 1 winner and rejects the other $N-1$ attempts (\textbf{0 split-brain events} across 62 total attempts). Unguarded read--modify--write loses $1 + 3 + 7 + 15 + 31 = \mathbf{57}$ updates---every single losing racer. SQLite WAL \texttt{BEGIN IMMEDIATE} resolves cleanly in 40.745\,ms ($N=2$), 58.208\,ms ($N=4$), 65.675\,ms ($N=8$), 93.771\,ms ($N=16$), and 329.808\,ms ($N=32$).
+  \item \textbf{Hierarchical Drain Exclusion:} While \texttt{bench:compute} holds \texttt{EXCLUSIVE\_DRAIN}, all $N$ simultaneous child claims to \texttt{bench:gpu\_worker} are blocked across every wave (\textbf{0 drain violations}), matching Theorem~\ref{thm:slots}(1).
+  \item \textbf{Stale-PID Fencing Recovery:} We spawn a real child process, let it exit, assign a 120\,s lease to its dead PID, and issue a claim from a live peer. \cmesh{} reaps the dead holder in \textbf{16.848\,ms} and strictly increments the fencing token (\texttt{fencing\_token\_monotonic = true}), matching Theorem~\ref{thm:slots}(3).
+  \item \textbf{Serialized Worktree Merge Queue:} Four parallel linked worktrees race under a thread barrier to commit disjoint modules onto \texttt{main} via \texttt{git merge-tree --write-tree}. All \textbf{4/4 merges succeed} with \textbf{4/4 commits preserved} (total wall time 3,221.251\,ms; mean per-worker wait-plus-merge 2,039.810\,ms), matching Theorem~\ref{thm:merge}(1).
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig2_occ_scaling_contention.pdf}
+  \caption{Axis 2 concurrency scaling ($N=2\text{--}32$). (a)~Zero OCC split-brain events and zero hierarchical drain violations under \cmesh{} versus 57 cumulative lost updates under unguarded read--modify--write. (b)~Contention-wave wall time across $N$ with stale-PID reap and 4-worktree merge-queue summary.}
+  \label{fig:axis2}
+\end{figure}
+
+\subsection{Axis 3: Zero-Gossip KV-Cache Prefix Preservation}
+
+We simulate a 20-turn tool-calling session where a sibling peer edits another file and sends one direct question on turn 10. Figure~\ref{fig:axis3} compares \cmesh{} (\texttt{GOSSIP\_INJECTION=0} plus unread-once mailbox wakeup) against a naive hook that injects a 293-byte peer status table on every turn. \cmesh{} injects context on \emph{exactly one turn} (turn 10: 128 bytes, or 32.0 estimated tokens at $\mathrm{chars}/4$, with \texttt{mailbox\_delivered\_once = true}). That keeps the prompt prefix completely unchanged on \textbf{19/20 turns (95.0\%)}, matching Theorem~\ref{thm:kv}(2)'s exact formula $(T-U)/T = (20-1)/20$. In contrast, per-turn hook gossip mutates all 20/20 turns (\textbf{0.0\%} preserved) and injects 5,860 bytes (1,465.0 estimated tokens). \cmesh{} therefore cuts hook context bytes by \textbf{97.82\%} without delaying peer Q\&A. All token counts are clearly marked as estimates (\texttt{chars/4}), not billed API charges.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig3_kv_cache_preservation.pdf}
+  \caption{Axis 3 KV-cache hygiene over 20 tool turns with 1 peer ask. (a)~Prefix-preserved turns (95.0\% vs.\ 0.0\%) matching Theorem~\ref{thm:kv}'s $(T-U)/T$ law. (b)~Estimated injected hook tokens (32.0 vs.\ 1,465.0; 97.82\% context-byte reduction).}
+  \label{fig:axis3}
+\end{figure}
+
+\subsection{Axis 4: Hardware Fault Containment (\texttt{TAINTED\_RECOVERY})}
+
+To test local GPU fault isolation, a faulty worker acquires a health-gated slot (\texttt{gpu0:gpu\_train}) and simulates a 2,400\,MB VRAM leak (dropping available host RAM to 4,096\,MB) at release time. As Figure~\ref{fig:axis4} shows, \cmesh{} immediately switches the slot to \texttt{TAINTED\_RECOVERY} and blocks \textbf{8/8 (100.0\%)} queued peer jobs, compared to \textbf{0/8} blocked under an unguarded queue. A premature operator call to \texttt{clear\_tainted\_slot} while the leak persists is rejected (\texttt{premature\_clear\_rejected = true}). Once the health probe reports normal memory again, admission resumes cleanly (\texttt{recovered\_after\_clean\_check = true}), matching Theorem~\ref{thm:slots}(2) (Lean Thm.~5) and Z3 Audit~5.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.96\linewidth]{figures/fig4_fault_containment.pdf}
+  \caption{Axis 4 hardware fault containment. (a)~8/8 (100.0\%) cascading GPU jobs blocked after a 2,400\,MB VRAM leak versus 0/8 unguarded. (b)~Health-gated slot automaton corresponding to Theorem~\ref{thm:slots}(2) (Lean Thm.~5) and Z3 Audit~5.}
+  \label{fig:axis4}
+\end{figure}
+
+\subsection{Counter-Arguments, Trade-Offs, and Threats to Validity}\label{sec:counterarguments}
+
+No single architecture wins every trade-off. To avoid overclaiming and show clearly where specialist tools outperform \cmesh{}, we steel-man five strong counter-arguments alongside our evaluation limits:
+\begin{enumerate}
+  \item \textbf{Cooperative hooks are not a kernel MAC sandbox.} Kernel runtimes like Aegis OS~\cite{zhao2026aegisos} (macOS Seatbelt / Linux Bubblewrap) and Linux strict brokers like Claim Plane~\cite{nikolaev2026claimplane} confine OS syscalls directly. \cmesh{} skips kernel drivers, OS sandboxes, and compiled daemons on purpose so it runs with zero dependencies across Windows (including Smart App Control), macOS, Linux, and WSL2. Because of that choice, an unconfined shell script or an agent started without hooks can bypass \texttt{PreToolUse} checks. Our 3-Tier taxonomy states each editor's enforcement boundary plainly rather than promising kernel isolation. Teams defending mainly against hostile credential theft on macOS or Linux should pair \cmesh{} with a kernel sandbox like Aegis OS or germline MCP isolation~\cite{yichiet2026signed}.
+  \item \textbf{Single-host SQLite WAL ceiling versus multi-host clusters.} Our zero-daemon SQLite WAL store is built for single-workstation multi-editor concurrency, matching the local scope of Claim Plane, Aegis OS, and \texttt{mcp\_agent\_mail\_rust}. Scaling across multi-host CI clusters requires our opt-in NATS JetStream backend or another networked lease store. Networked latency across LAN or WAN links lies outside our single-host clean-room benchmark suite.
+  \item \textbf{Conservative serialization without a central planner.} Because \cmesh{} coordinates independent editor sessions with no central planner, it does not receive upfront region plans (Claim Plane~\cite{nikolaev2026claimplane}), managed task graphs (CAID~\cite{geng2026caid}), or formal module contracts (AECP~\cite{xue2026aecp}). Lazy AST symbol-overlap advisories cut false conflicts across 6 languages. Unsupported languages fall back safely to file-level OCC, trading some same-file parallelism for zero planner lock-in.
+  \item \textbf{Zero-telemetry observability and benchmark proxy limits.} Refusing all outbound telemetry removes privacy risk at the cost of slower passive crash discovery, which we offset via opt-in, human-inspected \texttt{conv-mesh-diag/v1} bundles. In our benchmarks, Axis~3 tracks prefix-mutation turns and estimated hook bytes rather than vendor-specific billing logs, which vary by provider block size. Axis~4 uses a deterministic simulated VRAM-leak provider so CI stays GPU-independent; real ROCm or CUDA driver hangs still depend on OS telemetry responsiveness (Table~\ref{tab:tcb}).
+  \item \textbf{Abstract protocol proofs versus Python/SQLite runtime TCB.} \cmspec{} proves safety properties of the abstract protocol state machine in \textsc{Lean 4}, not CPython bytecode or SQLite C internals. We bridge that gap empirically via 12 theorem-level dual-query Z3 audits, 4-axis benchmarks, and \texttt{check\_paper\_parity.py} rather than verified code extraction.
+\end{enumerate}
+
+\subsection{Acknowledgment of Concurrent Work and Composable Ecosystem}\label{sec:ecosystem_ack}
+
+The rapid wave of 2025--2026 multi-agent systems reflects a shared community conclusion: parallel coding needs deterministic systems tooling, not longer agent chat loops. We gratefully acknowledge concurrent academic systems as orthogonal, composable peers rather than rivals. On pre-write authority, isolation, and transactions, this includes Claim Plane~\cite{nikolaev2026claimplane}, Aegis OS~\cite{zhao2026aegisos}, S-Bus~\cite{khan2026sbus}, Atomix~\cite{mohammadi2026atomix}, Agent libOS~\cite{zhang2026agentlibos}, and Signed, Sealed, Leaked~\cite{yichiet2026signed}. On collaborative editing, benchmarks, and formal agent methods, it includes AgentRoom~\cite{cho2026agentroom}, ParallACT~\cite{mediratta2026parallact}, AECP~\cite{xue2026aecp}, Harness Engineering~\cite{barbaste2026harness}, Token Coherence~\cite{parakhin2026tokencoherence}, CAID~\cite{geng2026caid}, CodeCRDT~\cite{pugachev2025codecrdt}, Lean4Agent~\cite{wang2026lean4agent}, FormalClaw~\cite{lou2026formalclaw}, CoAgent~\cite{lyu2026coagent}, and STORM~\cite{liu2026storm}. We also credit practical open-source developer tools including \texttt{mcp\_agent\_mail\_rust}, \texttt{beads}/\texttt{BeadHub}, \texttt{worktree-mcp}, \texttt{claude-squad}, \texttt{Superset}, and \texttt{Nimbalyst}.
+
+\cmesh{} is governed as permanent Apache-2.0 public-good infrastructure. Contributions use Developer Certificate of Origin (DCO) sign-off only---with no Contributor License Agreement (CLA), zero telemetry, and zero paywalls---so it can never be closed-sourced. It is built to layer cleanly beneath visual worktree launchers, planners, and OS sandboxes while contributing vendor-neutral trust-pinning and zero-code diagnostic standards back to the open community.
+
+\FloatBarrier
+%% ============================================================================
+\section{Artifact Packaging, Parity Verification, and Reproducibility}\label{sec:artifact}
+%% ============================================================================
+
+Anyone can verify the full companion artifact in minutes on Linux, macOS, or Windows:
+\begin{itemize}
+  \item \textbf{Zero-Mathlib \textsc{Lean 4} Verification ($< 5\text{ s}$ incremental):} Inside \code{lean4/}, run \code{lake build} followed by \code{lake env lean -DwarningAsError=true ConvMeshSpec/\allowbreak AxiomCheck.lean} and \code{python3 scripts/\allowbreak run\_axiom\_negative\_tests.py}. This compiles all 5 domain modules (1,498 domain LOC), audits all 14 primary declarations, and verifies 7/7 hostile axiom rejections with zero Mathlib downloads.
+  \item \textbf{Dual-Query Z3 and Vector Figures:} Run \code{diagnostics/\allowbreak z3\_smt\_crosscheck.py --no-write} (under both normal Python and \code{python -O}) to re-check all 12 theorem-level SMT audits. Run \code{scripts/\allowbreak generate\_figures.py --out-dir <dir>} to rebuild all 5 scrubbed Type-42 vector PDFs directly from \code{diagnostics/\allowbreak bench\_report.json}.
+  \item \textbf{Acyclic Parity and Regression Tests:} \code{scripts/\allowbreak check\_paper\_parity.py} checks every claim mechanically with zero dependency on LaTeX \code{.aux} files. It verifies comment-stripped 14/14 Lean bijection, row-by-row Table~\ref{tab:rosetta} LOC, 38/38 BibTeX coverage, all 12 Z3 audits, static blueprint presence, LF line endings, and cross-document metadata (\code{README.md}, \code{PROOF\_WALKTHROUGH.md}, \code{CITATION.cff}). \code{tests/\allowbreak test\_paper3\_parity.py} validates the harness under normal and \code{-O} runs.
+  \item \textbf{Interactive HTML5 Proof Blueprint:} Run \code{scripts/\allowbreak generate\_blueprint.py} to emit the self-contained, zero-CDN 14-node clickable dependency graph (\code{blueprint/\allowbreak dependency\_graph.svg} and \code{blueprint/\allowbreak index.html}) so reviewers can inspect every theorem without installing \textsc{Lean 4}.
+\end{itemize}
+
+%% ============================================================================
+\section{Conclusion and Future Work}\label{sec:conclusion}
+%% ============================================================================
+
+We presented \cmesh{} \texttt{v1.1.1} and its zero-Mathlib \textsc{Lean 4} formalization \cmspec{}. Together, they show that safe cross-editor multi-agent coordination requires neither a heavy framework, compiled runtime daemons, nor background telemetry. Across 5 domain modules (1,498 domain LOC; 1,640 combined LOC), 14 primary audited declarations (within 26 source theorems), 7/7 hostile axiom rejections, and 12 dual-query Z3 5.1.0 audits, we formally proved the full core protocol. These proofs cover pure-reachability lockfile mutual exclusion, monotonic fencing invalidation, live-PID release guards, hierarchical drain exclusion, and sticky \texttt{TAINTED\_RECOVERY} GPU containment. They also prove worktree merge-queue linearizability, single-use exact-string delegated transfers, persistent unread-once KV-cache prefix invariance, two-tier SHA-256 trust pinning, and non-circular Goguen--Meseguer non-interference for zero-code AST diagnostics (\texttt{conv-mesh-diag/v1}). Clean-room 4-axis benchmarks confirm zero lost lockfile writes (versus 57 unguarded), zero drain violations, 4/4 preserved parallel commits, 95.0\% KV-cache prefix preservation (97.82\% byte reduction), and 8/8 GPU fault containment.
+
+\noindent\textbf{Future Work.}
+Two clear next steps follow from this work. First, we plan to benchmark multi-node LAN contention and leader-failover behavior across the opt-in NATS JetStream backend. Second, we will mechanize lock-free shared-memory rings and low-level FFI invariants in Rust Verus/Flux in a separate systems verification paper so each artifact's TCB stays faithful to its runtime.
+
+\section*{Statements and Declarations}
+\begin{itemize}
+  \item \textbf{Funding:} This research received no external funding.
+  \item \textbf{Competing Interests:} The author declares no competing financial or non-financial interests.
+  \item \textbf{Author Contributions:} Camila L. Johnson designed the \cmesh{} protocol and trust architecture, authored and audited the \cmspec{} \textsc{Lean 4} proofs, Z3 cross-checks, and parity suite, ran the clean-room benchmarks, and wrote the manuscript.
+  \item \textbf{Code, Data, and Privacy Availability:} Both the standalone \cmesh{} \texttt{v1.1.1} package and this companion formal-verification artifact (\cmspec{}, Z3 audits, benchmark JSON, figure generator, parity harness, and interactive HTML5 blueprint) are released under the Apache License, Version 2.0 (\texttt{Apache-2.0}). No third-party copyrighted papers are redistributed. \cmesh{} enforces zero outbound telemetry; voluntary scrubbed diagnostic bundles may be submitted via GitHub issue templates or to the project maintainer (\texttt{Camila.L.Johnson@proton.me}).
+  \item \textbf{AI Co-Development Disclosure:} Large language model (LLM) assistants were used as co-development tools during literature decomposition, \textsc{Lean 4} tactic drafting, Python/Z3 script authoring, and editorial refinement. No LLM output was treated as an authority. Every formal claim is machine-checked by the \textsc{Lean 4} \texttt{v4.30.0} kernel (\texttt{-DwarningAsError=true}, module-provenance \texttt{AxiomCheck.lean}, zero \texttt{sorry}, zero custom axioms, 7/7 negative injections blocked), cross-checked by 12 Z3 5.1.0 audits, provenance-verified against downloaded primary PDFs, and verified empirically via reproducible benchmarks under full human oversight.
+\end{itemize}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

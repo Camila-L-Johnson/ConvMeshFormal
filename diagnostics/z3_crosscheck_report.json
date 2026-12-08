@@ -1,0 +1,127 @@
+{
+  "ok": true,
+  "z3_version": "5.1.0",
+  "audit_count": 12,
+  "audits": [
+    {
+      "audit": "audit_01_thm1_manifest_mutex",
+      "theorems": [
+        "thm1_manifest_mutual_exclusion"
+      ],
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_02_thm2_fencing_monotonic_invalidation",
+      "theorems": [
+        "thm2_fencing_token_monotonic_invalidation"
+      ],
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_03_thm3_live_pid_release_protection",
+      "theorems": [
+        "thm3_live_pid_release_protection"
+      ],
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_04_thm4_hierarchical_drain_exclusion",
+      "theorems": [
+        "thm4_hierarchical_drain_exclusion"
+      ],
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_05_thm5_health_gated_tainted_recovery",
+      "theorems": [
+        "thm5_health_gated_tainted_recovery"
+      ],
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_06_thm6_monotonic_lease_renewal_and_reap",
+      "theorems": [
+        "thm6_monotonic_lease_renewal_and_reap"
+      ],
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_07_thm7_merge_queue_cas_linearizability",
+      "theorems": [
+        "thm7_merge_queue_cas_linearizability"
+      ],
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_08_thm8_delegated_cas_single_use_and_rollback",
+      "theorems": [
+        "thm8_delegated_cas_single_use_and_rollback"
+      ],
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_09_thm9_mailbox_at_most_once_bounded_wakeup",
+      "theorems": [
+        "thm9_mailbox_at_most_once_bounded_wakeup"
+      ],
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_10_thm10_zero_gossip_prefix_cache_invariance",
+      "theorems": [
+        "thm10_zero_gossip_prefix_cache_invariance"
+      ],
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_11_thm11a_two_tier_trust_pin_safety",
+      "theorems": [
+        "thm11a_two_tier_trust_pin_execution_safety"
+      ],
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_12_thm11b_ast_scrub_noninterference",
+      "theorems": [
+        "thm11b_zero_code_ast_scrub_noninterference"
+      ],
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    }
+  ]
+}

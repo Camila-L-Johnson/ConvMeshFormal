@@ -1,0 +1,651 @@
+#!/usr/bin/env python3
+"""
+scripts/generate_figures.py
+===========================
+Generates all 5 scrubbed, deterministic Type-42 vector PDF figures for Paper 3
+(`conv-mesh`) directly from `diagnostics/bench_report.json`,
+`diagnostics/z3_crosscheck_report.json`, and `lean4/ConvMeshSpec/AxiomCheck.lean`.
+
+Safe under `python -O` (non-strippable `_require`) and custom `--out-dir`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, Sequence
+
+os.environ.setdefault("SOURCE_DATE_EPOCH", "1704067200")
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.patches as mpatches
+import matplotlib.pyplot as plt
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_OUT_DIR = ROOT / "paper" / "figures"
+BENCH_PATH = ROOT / "diagnostics" / "bench_report.json"
+Z3_PATH = ROOT / "diagnostics" / "z3_crosscheck_report.json"
+AXIOM_PATH = ROOT / "lean4" / "ConvMeshSpec" / "AxiomCheck.lean"
+
+BLANK_META = {"Creator": "", "Producer": "", "Title": "", "Author": ""}
+EXPECTED_FIGURES = [
+    "fig0_architecture_dag.pdf",
+    "fig1_hook_startup_latency.pdf",
+    "fig2_occ_scaling_contention.pdf",
+    "fig3_kv_cache_preservation.pdf",
+    "fig4_fault_containment.pdf",
+]
+EN_DASH = "\u2013"
+
+# Okabe-Ito colorblind-safe palette
+C_BLUE = "#0072B2"
+C_ORANGE = "#D55E00"
+C_GREEN = "#009E73"
+C_PURPLE = "#CC79A7"
+C_SKY = "#56B4E9"
+C_YELLOW = "#E69F00"
+C_DARK = "#222222"
+C_GRAY = "#666666"
+C_BG_LIGHT = "#F5F8FA"
+C_BG_GREEN = "#EAF6F0"
+C_BG_ORANGE = "#FDF1EA"
+
+
+def _require(cond: bool, msg: str) -> None:
+    if not cond:
+        raise RuntimeError(msg)
+
+
+def _strip_lean_comments(src: str) -> str:
+    """Strip nested /- ... -/ block comments and -- line comments, preserving strings/chars."""
+    out: list[str] = []
+    i = 0
+    n = len(src)
+    depth = 0
+    in_str = False
+    in_chr = False
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if depth > 0:
+            if ch == "/" and nxt == "-":
+                depth += 1
+                i += 2
+            elif ch == "-" and nxt == "/":
+                depth -= 1
+                i += 2
+            else:
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+            continue
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(nxt)
+                i += 2
+            elif ch == '"':
+                in_str = False
+                i += 1
+            else:
+                i += 1
+            continue
+        if in_chr:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(nxt)
+                i += 2
+            elif ch == "'":
+                in_chr = False
+                i += 1
+            else:
+                i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+        elif ch == "'" and i + 2 < n and (src[i + 2] == "'" or (src[i + 1] == "\\" and i + 3 < n and src[i + 3] == "'")):
+            in_chr = True
+            out.append(ch)
+            i += 1
+        elif ch == "/" and nxt == "-":
+            depth = 1
+            i += 2
+        elif ch == "-" and nxt == "-":
+            while i < n and src[i] != "\n":
+                i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _configure_style() -> None:
+    plt.rcParams.update(
+        {
+            "pdf.fonttype": 42,
+            "ps.fonttype": 42,
+            "font.family": "serif",
+            "font.size": 8.5,
+            "axes.titlesize": 9.2,
+            "axes.labelsize": 8.5,
+            "xtick.labelsize": 7.8,
+            "ytick.labelsize": 7.8,
+            "legend.fontsize": 7.4,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.grid": True,
+            "grid.alpha": 0.25,
+            "grid.linewidth": 0.6,
+            "lines.linewidth": 1.6,
+        }
+    )
+
+
+def _assert_unclipped(ax: plt.Axes, ys: Sequence[float], label: str) -> None:
+    ylo, yhi = ax.get_ylim()
+    lo_val, hi_val = min(ys), max(ys)
+    _require(lo_val >= ylo - 1e-9, f"{label} clipped at bottom: {lo_val} < {ylo}")
+    _require(hi_val <= yhi + 1e-9, f"{label} clipped at top: {hi_val} > {yhi}")
+
+
+def _assert_no_text_overlap(fig: plt.Figure, label: str) -> None:
+    """Verify rendered non-empty axes text artists do not significantly overlap."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    for ax_idx, ax in enumerate(fig.axes):
+        bboxes = []
+        for txt in ax.texts:
+            if not txt.get_visible() or not txt.get_text().strip():
+                continue
+            bb = txt.get_window_extent(renderer=renderer).shrunk(0.92, 0.85)
+            bboxes.append((txt.get_text().splitlines()[0][:28], bb))
+        for i in range(len(bboxes)):
+            for j in range(i + 1, len(bboxes)):
+                n1, b1 = bboxes[i]
+                n2, b2 = bboxes[j]
+                if b1.overlaps(b2):
+                    ix = max(0.0, min(b1.x1, b2.x1) - max(b1.x0, b2.x0))
+                    iy = max(0.0, min(b1.y1, b2.y1) - max(b1.y0, b2.y0))
+                    inter = ix * iy
+                    min_area = min(b1.width * b1.height, b2.width * b2.height)
+                    if min_area > 0 and (inter / min_area) > 0.15:
+                        raise RuntimeError(
+                            f"{label} ax[{ax_idx}] text overlap ({inter / min_area:.2f}): '{n1}' vs '{n2}'"
+                        )
+
+
+def _save(fig: plt.Figure, out_dir: Path, name: str) -> Path:
+    _assert_no_text_overlap(fig, name)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dst = out_dir / name
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", suffix=".pdf", dir=str(out_dir))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        fig.savefig(tmp_path, format="pdf", bbox_inches="tight", pad_inches=0.06, metadata=BLANK_META)
+        plt.close(fig)
+        os.replace(tmp_path, dst)
+    except Exception:
+        plt.close(fig)
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
+    return dst
+
+
+def _box(
+    ax: plt.Axes,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    text: str,
+    *,
+    fc: str = C_BG_LIGHT,
+    ec: str = C_BLUE,
+    fontsize: float = 7.3,
+    bold_first: bool = True,
+) -> None:
+    patch = mpatches.FancyBboxPatch(
+        (x, y),
+        w,
+        h,
+        boxstyle="round,pad=0.008,rounding_size=0.02",
+        facecolor=fc,
+        edgecolor=ec,
+        linewidth=1.1,
+    )
+    ax.add_patch(patch)
+    lines = text.split("\n")
+    if bold_first and len(lines) > 1:
+        ax.text(
+            x + w / 2,
+            y + h * 0.72,
+            lines[0],
+            ha="center",
+            va="center",
+            fontsize=fontsize,
+            fontweight="bold",
+            color=C_DARK,
+        )
+        ax.text(
+            x + w / 2,
+            y + h * 0.28,
+            "\n".join(lines[1:]),
+            ha="center",
+            va="center",
+            fontsize=fontsize - 0.7,
+            color="#333333",
+        )
+    else:
+        ax.text(
+            x + w / 2,
+            y + h / 2,
+            text,
+            ha="center",
+            va="center",
+            fontsize=fontsize,
+            fontweight="bold" if bold_first else "normal",
+            color=C_DARK,
+        )
+
+
+def _arrow(
+    ax: plt.Axes,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    color: str = C_GRAY,
+    *,
+    shrink_a: float = 2.0,
+    shrink_b: float = 2.0,
+) -> None:
+    ax.annotate(
+        "",
+        xy=(x1, y1),
+        xytext=(x0, y0),
+        arrowprops=dict(
+            arrowstyle="-|>,head_width=0.22,head_length=0.32",
+            color=color,
+            lw=1.0,
+            shrinkA=shrink_a,
+            shrinkB=shrink_b,
+        ),
+    )
+
+
+def _ortho_arrow(
+    ax: plt.Axes,
+    pts: Sequence[tuple[float, float]],
+    color: str = C_GRAY,
+) -> None:
+    xs = [p[0] for p in pts[:-1]]
+    ys = [p[1] for p in pts[:-1]]
+    ax.plot(xs, ys, color=color, lw=1.0, solid_capstyle="round", solid_joinstyle="round")
+    _arrow(ax, pts[-2][0], pts[-2][1], pts[-1][0], pts[-1][1], color=color, shrink_a=0.0, shrink_b=0.0)
+
+
+def build_fig0(out_dir: Path, decl_count: int, z3_count: int, z3_version: str) -> Path:
+    fig, (axL, axR) = plt.subplots(1, 2, figsize=(10.6, 4.45), gridspec_kw={"width_ratios": [1.14, 1.04]})
+    for ax in (axL, axR):
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        ax.axis("off")
+
+    # Left panel: Cross-IDE 3-tier architecture + Zero-egress local concurrency plane
+    axL.set_title("(a) Cross-IDE 3-Tier Stack & Zero-Egress Concurrency Plane", fontsize=9.0, fontweight="bold", pad=6)
+    _box(axL, 0.02, 0.77, 0.29, 0.19, "Tier 1: Enforced Hooks\nAntigravity, Claude Code,\nGemini CLI, Cursor", fc=C_BG_LIGHT, ec=C_BLUE, fontsize=6.8)
+    _box(axL, 0.355, 0.77, 0.29, 0.19, "Tier 2: Coop. MCP + Rules\nCodex CLI, Goose,\nVS Code", fc=C_BG_LIGHT, ec=C_SKY, fontsize=6.8)
+    _box(axL, 0.69, 0.77, 0.29, 0.19, "Tier 3: Generic Stdio/A2A\nWindsurf, Zed, Cline,\nNeovim, Aider, custom", fc=C_BG_LIGHT, ec=C_PURPLE, fontsize=6.8)
+
+    _box(
+        axL,
+        0.04,
+        0.49,
+        0.92,
+        0.17,
+        "conv-mesh v1.1.1 Wire Adapter + Two-Tier Trust Boundary\nStdio MCP (11 tools) | Hooks (python -I -S -O) | Local A2A & Lazy AST | SHA-256 Pin",
+        fc="#EEF3FB",
+        ec=C_BLUE,
+        fontsize=6.8,
+    )
+    for cx in (0.165, 0.50, 0.835):
+        _arrow(axL, cx, 0.76, cx, 0.67, C_BLUE)
+
+    _box(axL, 0.02, 0.22, 0.29, 0.17, "Lockfile OCC + Fencing\nSQLite WAL / NATS\nMonotonic Tokens", fc=C_BG_GREEN, ec=C_GREEN, fontsize=6.7)
+    _box(axL, 0.355, 0.22, 0.29, 0.17, "Worktree Merge Queue\ngit merge-tree CAS\nLineage Delegation", fc=C_BG_GREEN, ec=C_GREEN, fontsize=6.7)
+    _box(axL, 0.69, 0.22, 0.29, 0.17, "Slots, Mailbox & Diag\nEXCLUSIVE_DRAIN / TAINT\nUnread-Once + diag/v1", fc=C_BG_GREEN, ec=C_GREEN, fontsize=6.7)
+    for cx in (0.165, 0.50, 0.835):
+        _arrow(axL, cx, 0.48, cx, 0.40, C_GREEN)
+
+    _box(
+        axL,
+        0.04,
+        0.02,
+        0.92,
+        0.12,
+        "Strictly Local Workstation State (Zero Outbound Telemetry)\nZero network beacons; optional human-inspected scrubbed conv-mesh-diag/v1 JSON export",
+        fc=C_BG_ORANGE,
+        ec=C_ORANGE,
+        fontsize=6.8,
+    )
+    for cx in (0.165, 0.50, 0.835):
+        _arrow(axL, cx, 0.21, cx, 0.15, C_ORANGE)
+
+    # Right panel: True 4-leaf fan-in Lean 4 ConvMeshSpec DAG (M1..M4 -> M5 -> AxiomCheck)
+    axR.set_title(
+        f"(b) Zero-Mathlib Lean 4 ConvMeshSpec ({decl_count} Decls, {z3_count} Z3 Audits)",
+        fontsize=9.0,
+        fontweight="bold",
+        pad=6,
+    )
+    _box(
+        axR,
+        0.06,
+        0.79,
+        0.41,
+        0.16,
+        f"M1: FencingAndOCC.lean\nThms 1{EN_DASH}3 (Mutex, Partition\nFencing, Live-PID Guard)",
+        fc=C_BG_GREEN,
+        ec=C_GREEN,
+        fontsize=6.6,
+    )
+    _box(
+        axR,
+        0.53,
+        0.79,
+        0.41,
+        0.16,
+        f"M2: HierarchicalSlotsAndHealth\nThms 4{EN_DASH}6 (Drain Exclusion,\nTAINTED_RECOVERY, Reap)",
+        fc=C_BG_GREEN,
+        ec=C_GREEN,
+        fontsize=6.6,
+    )
+    _box(
+        axR,
+        0.06,
+        0.54,
+        0.41,
+        0.16,
+        f"M3: MergeQueueAndDelegation\nThms 7{EN_DASH}8 (CAS Linearizab.,\nSingle-Use Deleg. Rollback)",
+        fc=C_BG_LIGHT,
+        ec=C_BLUE,
+        fontsize=6.6,
+    )
+    _box(
+        axR,
+        0.53,
+        0.54,
+        0.41,
+        0.16,
+        f"M4: MailboxCacheAndTrust\nThms 9{EN_DASH}11b (Once, KV-Cache,\nTrust Pin, AST Non-Interf.)",
+        fc=C_BG_LIGHT,
+        ec=C_BLUE,
+        fontsize=6.6,
+    )
+
+    _box(
+        axR,
+        0.12,
+        0.27,
+        0.76,
+        0.15,
+        "M5: Witnesses.lean\nCompositional 4-Axis Benchmark & Trust/Scrub Witnesses",
+        fc="#EEF3FB",
+        ec=C_PURPLE,
+        fontsize=6.9,
+    )
+    # True 4-leaf fan-in into M5 (zero edges between M1..M4)
+    _ortho_arrow(axR, [(0.052, 0.87), (0.018, 0.87), (0.018, 0.345), (0.112, 0.345)], color=C_GREEN)
+    _ortho_arrow(axR, [(0.948, 0.87), (0.982, 0.87), (0.982, 0.345), (0.888, 0.345)], color=C_GREEN)
+    _arrow(axR, 0.265, 0.53, 0.36, 0.43, C_BLUE)
+    _arrow(axR, 0.735, 0.53, 0.64, 0.43, C_BLUE)
+
+    _box(
+        axR,
+        0.04,
+        0.02,
+        0.92,
+        0.16,
+        f"AxiomCheck.lean (Module-Provenance) + Z3 {z3_version} ({z3_count} Audits)\nZero Mathlib | Standard Axioms Only | 7/7 Negative Injections Rejected",
+        fc=C_BG_ORANGE,
+        ec=C_ORANGE,
+        fontsize=6.6,
+    )
+    _arrow(axR, 0.50, 0.26, 0.50, 0.19, C_ORANGE)
+
+    fig.tight_layout(w_pad=1.2)
+    return _save(fig, out_dir, "fig0_architecture_dag.pdf")
+
+
+def build_fig1(out_dir: Path, bench: Dict[str, Any]) -> Path:
+    a1 = bench["axis1_hook_startup"]
+    iso = a1["profile_a_s_o_ms"]
+    std = a1["default_python_ms"]
+    inp = a1["inproc_pretool_ms"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.2, 3.3), gridspec_kw={"width_ratios": [1.5, 1.0]})
+    metrics = ["P50", "P95", "P99"]
+    x = np.arange(len(metrics))
+    w = 0.34
+    iso_vals = [iso["p50"], iso["p95"], iso["p99"]]
+    std_vals = [std["p50"], std["p95"], std["p99"]]
+
+    b1 = ax1.bar(x - w / 2, iso_vals, w, label="conv-mesh (python -S -O)", color=C_BLUE, edgecolor=C_DARK, lw=0.6)
+    b2 = ax1.bar(x + w / 2, std_vals, w, label="Default python", color=C_ORANGE, edgecolor=C_DARK, lw=0.6)
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(metrics)
+    ax1.set_ylabel("Cold-Start Latency (ms)")
+    ax1.set_title(f"(a) Subprocess PreToolUse Cold Start (n={a1['spawn_trials']})")
+    ax1.set_ylim(0, max(iso_vals + std_vals) * 1.24)
+    ax1.legend(loc="upper left", frameon=True, framealpha=0.92)
+    for bars in (b1, b2):
+        for bar in bars:
+            h = bar.get_height()
+            ax1.text(bar.get_x() + bar.get_width() / 2, h + max(std_vals) * 0.02, f"{h:.1f}", ha="center", va="bottom", fontsize=7.2)
+    _assert_unclipped(ax1, iso_vals + std_vals, "fig1a")
+
+    inp_vals = [inp["p50"], inp["p95"], inp["p99"]]
+    b3 = ax2.bar(x, inp_vals, 0.52, color=C_GREEN, edgecolor=C_DARK, lw=0.6, label="In-process evaluate_payload")
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(metrics)
+    ax2.set_ylabel("In-Process Latency (ms)")
+    ax2.set_title(f"(b) Steady-State In-Proc Hook (n={a1['inproc_trials']})")
+    ax2.set_ylim(0, max(inp_vals) * 1.28)
+    for bar in b3:
+        h = bar.get_height()
+        ax2.text(bar.get_x() + bar.get_width() / 2, h + max(inp_vals) * 0.025, f"{h:.2f}", ha="center", va="bottom", fontsize=7.2)
+    _assert_unclipped(ax2, inp_vals, "fig1b")
+
+    fig.tight_layout(w_pad=1.6)
+    return _save(fig, out_dir, "fig1_hook_startup_latency.pdf")
+
+
+def build_fig2(out_dir: Path, bench: Dict[str, Any]) -> Path:
+    a2 = bench["axis2_concurrency_scaling"]
+    rows = a2["scaling"]
+    ws = [int(r["workers"]) for r in rows]
+    lost = [int(r["unguarded_lost_updates"]) for r in rows]
+    sb = [int(r["occ_split_brain_events"]) for r in rows]
+    dr = [int(r["drain_child_violations"]) for r in rows]
+    wall = [float(r["occ_wall_ms"]) for r in rows]
+    mq = a2["worktree_merge_queue"]
+    reap = a2["stale_pid_fencing_recovery"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.4, 3.4))
+    x = np.arange(len(ws))
+    w = 0.28
+    b_un = ax1.bar(x - w, lost, w, color=C_ORANGE, edgecolor=C_DARK, lw=0.6, label="Unguarded RMW Lost Updates")
+    ax1.bar(x, sb, w, color=C_BLUE, edgecolor=C_DARK, lw=0.6, label="conv-mesh OCC Split-Brain (0)")
+    ax1.bar(x + w, dr, w, color=C_GREEN, edgecolor=C_DARK, lw=0.6, label="conv-mesh Drain Violations (0)")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([f"N={n}" for n in ws])
+    ax1.set_ylabel("Integrity Violations (Count)")
+    ax1.set_title(f"(a) Concurrent Lockfile & Drain Safety (N=2{EN_DASH}32)")
+    ax1.set_ylim(0, max(lost + [1]) * 1.24)
+    ax1.legend(loc="upper left", frameon=True, framealpha=0.92)
+    for bar in b_un:
+        h = bar.get_height()
+        ax1.text(bar.get_x() + bar.get_width() / 2, h + max(lost) * 0.02, f"{int(h)}", ha="center", va="bottom", fontsize=7.3)
+    _assert_unclipped(ax1, lost + sb + dr, "fig2a")
+
+    ax2.plot(ws, wall, marker="o", color=C_BLUE, lw=1.8, markersize=5.5, label="SQLite WAL OCC Wave Wall Time")
+    ax2.set_xlabel("Concurrent Agent Workers (N)")
+    ax2.set_ylabel("Contention Wave Wall Time (ms)")
+    ax2.set_title("(b) OCC Contention Latency & Recovery Summary")
+    ax2.set_xticks(ws)
+    ax2.set_ylim(0, max(wall) * 1.32)
+    for wx, wy in zip(ws, wall):
+        ax2.text(wx, wy + max(wall) * 0.03, f"{wy:.1f}", ha="center", va="bottom", fontsize=7.2)
+    note = (
+        f"Stale PID reap: {reap['reap_ms']:.1f} ms (monotonic={reap['fencing_token_monotonic']})\n"
+        f"Worktree queue: {mq['commits_preserved']}/{mq['parallel_worktrees']} commits preserved\n"
+        f"Mean merge: {mq['mean_merge_ms']:.1f} ms | Total lost writes: 0"
+    )
+    ax2.text(
+        0.04,
+        0.72,
+        note,
+        transform=ax2.transAxes,
+        fontsize=6.9,
+        bbox=dict(boxstyle="round,pad=0.35", fc=C_BG_GREEN, ec=C_GREEN, lw=0.8),
+    )
+    _assert_unclipped(ax2, wall, "fig2b")
+
+    fig.tight_layout(w_pad=1.6)
+    return _save(fig, out_dir, "fig2_occ_scaling_contention.pdf")
+
+
+def build_fig3(out_dir: Path, bench: Dict[str, Any]) -> Path:
+    a3 = bench["axis3_kv_cache_preservation"]
+    cm = a3["conv_mesh"]
+    ng = a3["naive_hook_gossip"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.2, 3.2))
+    labels = ["conv-mesh\n(Zero-Gossip + Unread-Once)", "Naive Per-Turn\nHook Gossip"]
+    pres = [float(cm["prefix_preserved_turns_pct"]), float(ng["prefix_preserved_turns_pct"])]
+    b1 = ax1.bar([0, 1], pres, 0.48, color=[C_GREEN, C_ORANGE], edgecolor=C_DARK, lw=0.6)
+    ax1.set_xticks([0, 1])
+    ax1.set_xticklabels(labels)
+    ax1.set_ylabel("Prefix-Preserved Turns (%)")
+    ax1.set_title(f"(a) KV-Cache Prefix Preservation ({a3['turns']} Turns)")
+    ax1.set_ylim(0, 114)
+    for bar in b1:
+        h = bar.get_height()
+        ax1.text(bar.get_x() + bar.get_width() / 2, h + 2.5, f"{h:.1f}%", ha="center", va="bottom", fontsize=7.6, fontweight="bold")
+    ax1.text(
+        0.72,
+        0.58,
+        f"Lean Thm. 10 exact law:\n(T-U)/T = ({a3['turns']}-{cm['mutated_turns']})/{a3['turns']}",
+        transform=ax1.transAxes,
+        ha="center",
+        fontsize=7.1,
+        bbox=dict(boxstyle="round,pad=0.32", fc=C_BG_LIGHT, ec=C_BLUE, lw=0.8),
+    )
+    _assert_unclipped(ax1, pres, "fig3a")
+
+    toks = [float(cm["est_injected_tokens"]), float(ng["est_injected_tokens"])]
+    b2 = ax2.bar([0, 1], toks, 0.48, color=[C_BLUE, C_ORANGE], edgecolor=C_DARK, lw=0.6)
+    ax2.set_xticks([0, 1])
+    ax2.set_xticklabels(labels)
+    ax2.set_ylabel("Est. Injected Hook Tokens (chars/4)")
+    ax2.set_title(f"(b) Hook Context Injection ({a3['context_byte_reduction_pct']:.2f}% Reduction)")
+    ax2.set_ylim(0, max(toks) * 1.24)
+    for bar in b2:
+        h = bar.get_height()
+        ax2.text(bar.get_x() + bar.get_width() / 2, h + max(toks) * 0.025, f"{h:.1f}", ha="center", va="bottom", fontsize=7.6, fontweight="bold")
+    _assert_unclipped(ax2, toks, "fig3b")
+
+    fig.tight_layout(w_pad=1.6)
+    return _save(fig, out_dir, "fig3_kv_cache_preservation.pdf")
+
+
+def build_fig4(out_dir: Path, bench: Dict[str, Any]) -> Path:
+    a4 = bench["axis4_fault_containment"]
+    n_sub = int(a4["subsequent_workers_tested"])
+    blocked = int(a4["blocked_while_tainted"])
+    pct = float(a4["containment_pct"])
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.4, 3.2), gridspec_kw={"width_ratios": [1.0, 1.25]})
+    vals = [pct, float(a4["unguarded_containment_pct"])]
+    b1 = ax1.bar([0, 1], vals, 0.48, color=[C_GREEN, C_ORANGE], edgecolor=C_DARK, lw=0.6)
+    ax1.set_xticks([0, 1])
+    ax1.set_xticklabels(["conv-mesh\n(TAINTED_RECOVERY)", "Unguarded\nCompute Queue"])
+    ax1.set_ylabel("Cascading Jobs Blocked (%)")
+    ax1.set_title(f"(a) Fault Containment on 2,400 MB VRAM Leak ({blocked}/{n_sub})")
+    ax1.set_ylim(0, 118)
+    for bar, lbl in zip(b1, [f"{blocked}/{n_sub} ({pct:.0f}%)", f"0/{n_sub} (0%)"]):
+        h = bar.get_height()
+        ax1.text(bar.get_x() + bar.get_width() / 2, h + 3.0, lbl, ha="center", va="bottom", fontsize=7.5, fontweight="bold")
+    _assert_unclipped(ax1, vals, "fig4a")
+
+    ax2.set_xlim(0, 1)
+    ax2.set_ylim(0, 1)
+    ax2.axis("off")
+    ax2.set_title("(b) Health-Gated Slot Automaton (Lean Thm. 5 & Z3 Audit 5)", fontsize=9.0, fontweight="bold", pad=6)
+    _box(ax2, 0.04, 0.62, 0.36, 0.25, "CLEAN_FREE\nNext FIFO waiter admitted", fc=C_BG_GREEN, ec=C_GREEN, fontsize=7.1)
+    _box(ax2, 0.60, 0.62, 0.36, 0.25, "HELD\nActive GPU/compute job", fc=C_BG_LIGHT, ec=C_BLUE, fontsize=7.1)
+    _box(ax2, 0.30, 0.12, 0.44, 0.28, "TAINTED_RECOVERY\nBlocks all k waiters (8/8)\nRejects premature clear", fc=C_BG_ORANGE, ec=C_ORANGE, fontsize=7.1)
+
+    _arrow(ax2, 0.40, 0.78, 0.60, 0.78, C_BLUE)
+    ax2.text(0.50, 0.84, "claim", ha="center", fontsize=6.9, color=C_BLUE)
+    _arrow(ax2, 0.60, 0.69, 0.40, 0.69, C_GREEN)
+    ax2.text(0.50, 0.62, "clean release", ha="center", fontsize=6.9, color=C_GREEN)
+
+    _arrow(ax2, 0.75, 0.62, 0.62, 0.40, C_ORANGE)
+    ax2.text(0.81, 0.49, "VRAM/RAM\nprobe fail", ha="center", fontsize=6.8, color=C_ORANGE)
+
+    _arrow(ax2, 0.40, 0.40, 0.22, 0.62, C_GREEN)
+    ax2.text(0.18, 0.48, "verified clean\nclear_tainted", ha="center", fontsize=6.8, color=C_GREEN)
+
+    fig.tight_layout(w_pad=1.4)
+    return _save(fig, out_dir, "fig4_fault_containment.pdf")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Generate Paper 3 vector PDF figures.")
+    parser.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR), help="Target directory for PDF figures.")
+    ns = parser.parse_args()
+    out_dir = Path(ns.out_dir).expanduser().resolve()
+
+    _configure_style()
+    bench = json.loads(BENCH_PATH.read_text(encoding="utf-8"))
+    z3_rep = json.loads(Z3_PATH.read_text(encoding="utf-8"))
+    ax_src = _strip_lean_comments(AXIOM_PATH.read_text(encoding="utf-8"))
+    m_block = re.search(r"def\s+auditedDecls\s*:\s*List\s+Name\s*:=\s*\[(.*?)\]", ax_src, re.S)
+    _require(m_block is not None, "Missing auditedDecls in AxiomCheck.lean")
+    decl_count = len(re.findall(r"`(ConvMeshSpec\.[A-Za-z0-9_]+)", m_block.group(1)))
+    _require(bool(bench.get("ok")), "bench_report.json ok != true")
+    _require(bool(z3_rep.get("ok")), "z3_crosscheck_report.json ok != true")
+
+    written = [
+        build_fig0(out_dir, decl_count, int(z3_rep["audit_count"]), str(z3_rep["z3_version"])),
+        build_fig1(out_dir, bench),
+        build_fig2(out_dir, bench),
+        build_fig3(out_dir, bench),
+        build_fig4(out_dir, bench),
+    ]
+    for p in written:
+        _require(p.is_file() and p.stat().st_size > 2000, f"Figure too small or missing: {p}")
+    print(
+        json.dumps(
+            {"ok": True, "out_dir": str(out_dir), "figures": [p.name for p in written]},
+            indent=2,
+            allow_nan=False,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
