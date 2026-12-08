@@ -8,8 +8,8 @@ for the zero-Mathlib Lean 4 `ConvMeshSpec` formalization of `conv-mesh`.
 Reads `lean4/ConvMeshSpec/*.lean`, `lean4/ConvMeshSpec/AxiomCheck.lean`, and
 `diagnostics/z3_crosscheck_report.json` and emits self-contained, zero-CDN
 artifacts into `blueprint/`:
-  - `blueprint/dependency_graph.svg` (true 4-leaf fan-in M1..M4 -> M5 -> AxiomCheck)
-  - `blueprint/index.html` (interactive 14-node theorem/witness catalog + inline SVG)
+  - `blueprint/dependency_graph.svg` (6-module dependency DAG: M1..M5, M2->M4 -> M6 -> AxiomCheck)
+  - `blueprint/index.html` (interactive 23-node theorem/witness catalog + inline SVG)
 
 Safe under `python -O` (non-strippable `_require`) and custom `--out-dir`.
 """
@@ -31,37 +31,54 @@ Z3_PATH = ROOT / "diagnostics" / "z3_crosscheck_report.json"
 DEFAULT_OUT_DIR = ROOT / "blueprint"
 
 MODULES: List[Tuple[str, str, str, str]] = [
-    ("M1", "FencingAndOCC.lean", "Manifest OCC, Monotonic Fencing & Live-PID Guard", "#009E73"),
-    ("M2", "HierarchicalSlotsAndHealth.lean", "Depth-1 Drain Exclusion, Sticky Taint & Reap", "#009E73"),
+    ("M1", "FencingAndOCC.lean", "Manifest OCC, Multi-Resource Fencing, In-Tx Guard & Live-PID", "#009E73"),
+    ("M2", "HierarchicalSlotsAndHealth.lean", "Depth-1 Drain, Sticky Taint, Batch Evict & Drain Liveness", "#009E73"),
     ("M3", "MergeQueueAndDelegation.lean", "Worktree CAS Linearizability & Delegated Transfer", "#0072B2"),
-    ("M4", "MailboxCacheAndTrust.lean", "Unread-Once Mailbox, KV-Cache, Trust Pin & AST Scrub", "#0072B2"),
-    ("M5", "Witnesses.lean", "Compositional 4-Axis Benchmark & Trust/Scrub Witnesses", "#CC79A7"),
+    ("M4", "NatsRefinement.lean", "NATS Multi-Key CAS Refinement & Partition Fallback Safety", "#0072B2"),
+    ("M5", "MailboxCacheAndTrust.lean", "Mailbox Claims, KV-Cache, Trust Pin, Scrub & Forest Soundness", "#0072B2"),
+    ("M6", "Witnesses.lean", "Compositional Benchmark, Trust/Scrub & Hardened Witnesses", "#CC79A7"),
 ]
 
 NODE_SUMMARIES: Dict[str, Tuple[str, str]] = {
     "thm1_manifest_mutual_exclusion": (
         "Thm 1: Manifest Mutex",
-        "Pure-reachability proof that any two observed leases active at time t share the exact same record and owner.",
+        "Pure-reachability proof that any two observed leases active at time t share the exact same record and owner under StoreFenceInv.",
     ),
     "thm2_fencing_token_monotonic_invalidation": (
         "Thm 2: Monotonic Fencing",
-        "Monotonic global_fence permanently invalidates delayed stale fencing tokens across arbitrary future transitions.",
+        "Shared multi-resource global_fence and per-resource resourceFence advance monotonically; stale tokens below resourceFence are permanently rejected.",
+    ),
+    "thm2b_in_tx_occ_and_fenced_manifest_release": (
+        "Thm 2b: In-Tx OCC & Fence",
+        "In-transaction claimManifestInTx rejects mismatched non-zero digests, releaseManifestFenced blocks stale positive tokens, and refresh never shortens expiry.",
     ),
     "thm3_live_pid_release_protection": (
-        "Thm 3: Live-PID Guard",
-        "Foreign callers targeting a live OS PID require explicit force plus a matching positive fencing token.",
+        "Thm 3: Owner & Live-PID",
+        "Foreign callers are unconditionally denied; same-owner releases targeting a protected live OS PID require explicit force plus the matching positive token.",
     ),
     "thm4_hierarchical_drain_exclusion": (
         "Thm 4: Drain Exclusion",
-        "Inductive depth-1 slot invariant: holding EXCLUSIVE_DRAIN implies zero active children and blocks child claims.",
+        "Inductive depth-1 slot invariant under fixed global cfg: holding EXCLUSIVE_DRAIN implies zero active children and blocks child claims.",
     ),
     "thm5_health_gated_tainted_recovery": (
         "Thm 5: TAINTED_RECOVERY",
-        "Any failed hardware health check taints the slot, blocks all k waiters, stays sticky across sibling releases, and exits only on verified clean clear.",
+        "Under global cfg, any failed health probe taints the slot, blocks all k waiters, stays sticky across sibling releases, and exits only on verified clean clear.",
+    ),
+    "thm5b_batch_eviction_preserves_parent_taint": (
+        "Thm 5b: Batch Evict Taint",
+        "During batch dead-PID eviction, any dead health-gated child failing health verification taints the parent and blocks drainAdmitted even when live children hit zero.",
+    ),
+    "thm5c_multichild_taint_set_clear_completeness": (
+        "Thm 5c: Multi-Child Clear",
+        "Clearing one of two distinct tainted children preserves TAINTED_RECOVERY, clearing both in either order restores cleanFree, and child clears never clear directParent taint.",
     ),
     "thm6_monotonic_lease_renewal_and_reap": (
         "Thm 6: Renewal & Reap",
-        "Same-owner lease renewal never shortens expiry or alters tokens; expired or dead-PID leases reap cleanly with advancing token.",
+        "Every same-owner renewal preserves fencing_token without shortening expiry, foreign renewals fail, and expired or dead-PID leases reap with advancing token.",
+    ),
+    "thm6b_hierarchical_wait_queue_bounded_drain_liveness": (
+        "Thm 6b: Drain Liveness",
+        "Active drain waiters block new child admissions so active_children never rises, and exactly active_children clean releases reach drainAdmitted = true.",
     ),
     "thm7_merge_queue_cas_linearizability": (
         "Thm 7: Merge-Queue CAS",
@@ -71,13 +88,21 @@ NODE_SUMMARIES: Dict[str, Tuple[str, str]] = {
         "Thm 8: Delegated CAS",
         "Exact-String delegated transfer blocks prefix spoofs, clears delegation after single use, and rolls back atomically on failure.",
     ),
+    "thm12_nats_multikey_cas_refines_atomic_tree": (
+        "Thm 12: NATS Refinement",
+        "Multi-key NATS KV CAS steps preserve NatsTreeInv and stutter-refine atomic TreeStep; pending taint blocks drains/children and partitions fail closed.",
+    ),
     "thm9_mailbox_at_most_once_bounded_wakeup": (
         "Thm 9: Mailbox Wakeup",
         "Recorded deliveries remain permanently suppressed under arbitrary subsequent ledger insertions; batch count is capped at <= 3.",
     ),
+    "thm9b_concurrent_mailbox_claim_and_sidecar_liveness": (
+        "Thm 9b: Mailbox Claim",
+        "Serialized transactional mailbox claims prevent dual emission on identical keys, uncommitted claims leave ledger unchanged, and open asks retain the sidecar.",
+    ),
     "thm10_zero_gossip_prefix_cache_invariance": (
         "Thm 10: KV-Cache Law",
-        "Under GOSSIP_INJECTION=0, quiet turns emit 0 bytes and multi-turn traces satisfy preserved + active = total with exact byte accounting.",
+        "Under GOSSIP_INJECTION=0 with zero prior-turn hook mutation, quiet turns emit 0 bytes and traces satisfy preserved + active = total with exact byte accounting.",
     ),
     "thm11a_two_tier_trust_pin_execution_safety": (
         "Thm 11a: Trust Pin",
@@ -87,6 +112,14 @@ NODE_SUMMARIES: Dict[str, Tuple[str, str]] = {
         "Thm 11b: AST Non-Interf.",
         "Non-circular Goguen-Meseguer non-interference: identical structural AST geometry yields identical conv-mesh-diag/v1 output with 0 copied source bytes.",
     ),
+    "thm11c_bundle_pipeline_noninterference_and_triage_integrity": (
+        "Thm 11c: Bundle Triage",
+        "Bundles with identical public shape emit identical strict-scrubbed outputs (masking non-allowlisted exceptions), and triage admits iff privacy, replay, and fingerprint pass.",
+    ),
+    "thm11d_depth1_forest_and_tierB_precedence": (
+        "Thm 11d: Forest & Tier-B",
+        "Valid depth-1 hierarchy forests exclude self-loops, depth-2 chains, and multi-parent children; untrusted repositories always resolve Tier-B fields to defaults.",
+    ),
     "witness_four_axis_benchmark_regime": (
         "Witness 1: 4-Axis Regime",
         "Constructive execution instantiating Theorems 1--7, 9, and 10 on the concrete 4-axis benchmark regime (N=32, T=20, U=1, k=8, W=4).",
@@ -94,6 +127,10 @@ NODE_SUMMARIES: Dict[str, Tuple[str, str]] = {
     "witness_trust_pin_and_scrub_noninterference": (
         "Witness 2: Trust & Scrub",
         "Constructive execution instantiating Theorems 8, 11a, and 11b on CID prefix spoofing, tampered pins, and secret vs. public AST scrubbing.",
+    ),
+    "witness_a1_a7_hardened_protocol_regime": (
+        "Witness 3: Hardened Core",
+        "Constructive execution instantiating Theorems 2b, 5b, 5c, 6b, 9b, 11c, 11d, and 12 across hardened OCC, eviction, liveness, NATS, mailbox, and triage paths.",
     ),
 }
 
@@ -192,10 +229,12 @@ def _build_svg(
     z3_by_thm: Dict[str, Dict[str, Any]],
     z3_version: str,
     z3_count: int,
+    z3_queries: int,
+    z3_bmc_depth: int,
 ) -> str:
-    # 1280 x 560 crisp vector SVG showing true 4-leaf fan-in M1..M4 -> M5 -> AxiomCheck
+    # 1280 x 756 crisp vector SVG showing 6-module DAG (M1..M5, M2->M4 -> M6 -> AxiomCheck)
     parts: List[str] = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 560" width="1280" height="560" role="img" aria-label="ConvMeshSpec Lean 4 Dependency Graph">',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 756" width="1280" height="756" role="img" aria-label="ConvMeshSpec Lean 4 Dependency Graph">',
         "  <defs>",
         '    <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#009E73"/></marker>',
         '    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#0072B2"/></marker>',
@@ -210,16 +249,17 @@ def _build_svg(
         "      .edge { fill: none; stroke-width: 1.8; }",
         "    </style>",
         "  </defs>",
-        '  <rect x="0" y="0" width="1280" height="560" fill="#FAFCFE"/>',
+        '  <rect x="0" y="0" width="1280" height="756" fill="#FAFCFE"/>',
     ]
 
-    # Layout for the 4 leaf modules across top row (2x2 with outer rails) -> M5 -> AxiomCheck
+    # Layout for the 5 protocol modules (with M2 -> M4 refinement edge) -> M6 -> AxiomCheck
     positions = {
-        "M1": (52, 20, 556, 134, "#EAF6F0", "#009E73"),
-        "M2": (672, 20, 556, 134, "#EAF6F0", "#009E73"),
-        "M3": (52, 178, 556, 118, "#EEF4FA", "#0072B2"),
-        "M4": (672, 178, 556, 118, "#EEF4FA", "#0072B2"),
-        "M5": (180, 336, 920, 96, "#F5EFFA", "#CC79A7"),
+        "M1": (52, 20, 556, 132, "#EAF6F0", "#009E73"),
+        "M2": (672, 20, 556, 166, "#EAF6F0", "#009E73"),
+        "M3": (52, 172, 556, 98, "#EEF4FA", "#0072B2"),
+        "M4": (672, 216, 556, 98, "#EEF4FA", "#0072B2"),
+        "M5": (52, 290, 556, 200, "#EEF4FA", "#0072B2"),
+        "M6": (120, 528, 1040, 98, "#F5EFFA", "#CC79A7"),
     }
 
     by_mod: Dict[str, List[Dict[str, Any]]] = {}
@@ -228,7 +268,7 @@ def _build_svg(
     meta_by_id = {m["module_id"]: m for m in mod_meta}
 
     mono_char_px = 6.5  # conservative upper bound for 10.5px monospace glyphs
-    for mid in ("M1", "M2", "M3", "M4", "M5"):
+    for mid in ("M1", "M2", "M3", "M4", "M5", "M6"):
         x, y, w, h, fc, ec = positions[mid]
         m = meta_by_id[mid]
         parts.append(f'  <g id="mod-{mid}">')
@@ -241,7 +281,12 @@ def _build_svg(
             f'    <text class="mod-sub" x="{x + 14}" y="{y + 39}">{html.escape(m["subtitle"])}</text>'
         )
         mod_nodes = by_mod.get(mid, [])
-        cols = 2 if len(mod_nodes) > 2 else max(len(mod_nodes), 1)
+        if mid == "M6":
+            cols = max(len(mod_nodes), 1)
+        elif len(mod_nodes) == 1:
+            cols = 1
+        else:
+            cols = 2
         pill_w = (w - 28 - (cols - 1) * 10) / cols
         for i, nd in enumerate(mod_nodes):
             col = i % cols
@@ -268,25 +313,27 @@ def _build_svg(
             parts.append("    </a>")
         parts.append("  </g>")
 
-    # True 4-leaf fan-in edges (M1..M4 -> M5) with zero inter-leaf edges
-    parts.append('  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 52 87 L 22 87 L 22 384 L 176 384"/>')
-    parts.append('  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 1228 87 L 1258 87 L 1258 384 L 1104 384"/>')
-    parts.append('  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 330 296 L 330 318 L 480 318 L 480 332"/>')
-    parts.append('  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 950 296 L 950 318 L 800 318 L 800 332"/>')
+    # Dependency edges: M2 -> M4 refinement, M1..M5 -> M6 witnesses, M6 -> AxiomCheck
+    parts.append('  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 52 86 L 18 86 L 18 564 L 116 564"/>')
+    parts.append('  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 52 221 L 34 221 L 34 584 L 116 584"/>')
+    parts.append('  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 330 490 L 330 524"/>')
+    parts.append('  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 950 186 L 950 212"/>')
+    parts.append('  <path class="edge" stroke="#009E73" marker-end="url(#arr-green)" d="M 1228 103 L 1258 103 L 1258 577 L 1164 577"/>')
+    parts.append('  <path class="edge" stroke="#0072B2" marker-end="url(#arr-blue)" d="M 950 314 L 950 524"/>')
 
     # AxiomCheck + Z3 Audit Gate
     parts.append('  <g id="mod-axiomcheck">')
-    parts.append('    <rect class="audit-box" x="140" y="466" width="1000" height="74"/>')
+    parts.append('    <rect class="audit-box" x="120" y="660" width="1040" height="74"/>')
     parts.append(
-        f'    <text class="mod-title" x="640" y="494" text-anchor="middle">'
-        f'AxiomCheck.lean (Module-Provenance Exhaustive) + Z3 {html.escape(z3_version)} ({z3_count}/12 Dual-Query Audits)</text>'
+        f'    <text class="mod-title" x="640" y="688" text-anchor="middle">'
+        f'AxiomCheck.lean (Module-Provenance Exhaustive) + Z3 {html.escape(z3_version)} ({z3_count}/19 Dual-Query Audits, {z3_queries} Queries, k={z3_bmc_depth} BMC)</text>'
     )
     parts.append(
-        f'    <text class="mod-sub" x="640" y="518" text-anchor="middle">'
-        f'Zero Mathlib | Standard Axioms Only [propext, Classical.choice, Quot.sound] | {len(nodes)}/{len(nodes)} Primary Decls | 7/7 Negative Injections Rejected</text>'
+        f'    <text class="mod-sub" x="640" y="712" text-anchor="middle">'
+        f'Zero Mathlib | Standard Axioms Only [propext, Classical.choice, Quot.sound] | {len(nodes)}/{len(nodes)} Primary Decls | 9/9 Negative Injections + Mutation-Kill</text>'
     )
     parts.append("  </g>")
-    parts.append('  <path class="edge" stroke="#D55E00" marker-end="url(#arr-orange)" d="M 640 432 L 640 462"/>')
+    parts.append('  <path class="edge" stroke="#D55E00" marker-end="url(#arr-orange)" d="M 640 626 L 640 656"/>')
     parts.append("</svg>\n")
     return "\n".join(parts)
 
@@ -299,6 +346,7 @@ def _build_html(
     axiom_loc: int,
     z3_version: str,
     z3_count: int,
+    z3_queries: int,
 ) -> str:
     domain_loc = sum(m["loc"] for m in mod_meta)
     total_loc = domain_loc + axiom_loc
@@ -380,7 +428,7 @@ def _build_html(
             "      <h1>ConvMeshSpec Formal Verification Blueprint</h1>",
             "      <div class=\"meta\">Zero-Mathlib Lean 4 v4.30.0 + Z3 "
             + html.escape(z3_version)
-            + " Static Interactive Dependency Map for <code>conv-mesh</code> v1.1.1 (Zero External CDNs)</div>",
+            + " Static Interactive Dependency Map for <code>conv-mesh</code> v1.2.0 (Zero External CDNs)</div>",
             '      <nav class="nav-links" aria-label="Repository Links">',
             '        <a href="https://github.com/Camila-L-Johnson/ConvMeshFormal" target="_blank" rel="noopener noreferrer">ConvMeshFormal Repository</a>',
             '        <a href="https://github.com/Camila-L-Johnson/ConvMesh" target="_blank" rel="noopener noreferrer">ConvMesh Runtime Package</a>',
@@ -388,13 +436,13 @@ def _build_html(
             "      </nav>",
             "    </header>",
             '    <section class="kpis">',
-            f'      <div class="kpi"><strong>{len(nodes)}/14</strong><span>Primary Lean 4 Decls</span></div>',
-            f'      <div class="kpi"><strong>{z3_count}/12</strong><span>Dual-Query Z3 SMT Audits</span></div>',
-            f'      <div class="kpi"><strong>{domain_loc:,} LOC</strong><span>5 Domain Modules (+{axiom_loc} Audit = {total_loc:,})</span></div>',
-            '      <div class="kpi"><strong>7/7</strong><span>Hostile Axiom Injections Rejected</span></div>',
+            f'      <div class="kpi"><strong>{len(nodes)}/23</strong><span>Primary Lean 4 Decls</span></div>',
+            f'      <div class="kpi"><strong>{z3_count}/19</strong><span>Dual-Query Z3 Audits ({z3_queries} Queries)</span></div>',
+            f'      <div class="kpi"><strong>{domain_loc:,} LOC</strong><span>6 Domain Modules (+{axiom_loc} Audit = {total_loc:,})</span></div>',
+            '      <div class="kpi"><strong>9/9 + 1</strong><span>Hostile Injections + Mutation-Kill</span></div>',
             "    </section>",
             '    <section class="graph-wrap">',
-            "      <h2>Module &amp; Theorem Dependency DAG (True 4-Leaf Fan-In)</h2>",
+            "      <h2>Module &amp; Theorem Dependency DAG (6 Domain Modules &rarr; AxiomCheck)</h2>",
             svg_text,
             "    </section>",
             '    <section class="cards" aria-label="Formalized Theorem and Witness Catalog">',
@@ -413,6 +461,8 @@ def generate_blueprint(out_dir: Path) -> Dict[str, Any]:
     _require(bool(z3_rep.get("ok")), "z3_crosscheck_report.json ok != true")
     z3_version = str(z3_rep["z3_version"])
     z3_count = int(z3_rep["audit_count"])
+    z3_queries = int(z3_rep.get("query_count", z3_count * 3))
+    z3_bmc_depth = int(z3_rep.get("k_step_bmc_depth", 4))
 
     z3_by_thm: Dict[str, Dict[str, Any]] = {}
     for rec in z3_rep.get("audits", []):
@@ -435,11 +485,11 @@ def generate_blueprint(out_dir: Path) -> Dict[str, Any]:
         )
         nodes.extend(decls)
 
-    _require(len(nodes) == 14, f"Expected 14 primary Lean declarations, found {len(nodes)}")
+    _require(len(nodes) == 23, f"Expected 23 primary Lean declarations, found {len(nodes)}")
     axiom_loc = len((LEAN_DIR / "AxiomCheck.lean").read_text(encoding="utf-8").splitlines())
 
-    svg_text = _build_svg(mod_meta, nodes, z3_by_thm, z3_version, z3_count)
-    html_text = _build_html(mod_meta, nodes, z3_by_thm, svg_text, axiom_loc, z3_version, z3_count)
+    svg_text = _build_svg(mod_meta, nodes, z3_by_thm, z3_version, z3_count, z3_queries, z3_bmc_depth)
+    html_text = _build_html(mod_meta, nodes, z3_by_thm, svg_text, axiom_loc, z3_version, z3_count, z3_queries)
 
     svg_out = out_dir / "dependency_graph.svg"
     html_out = out_dir / "index.html"

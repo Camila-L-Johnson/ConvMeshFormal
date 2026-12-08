@@ -1,47 +1,48 @@
 # Proof Walkthrough: Zero-Mathlib Lean 4 `ConvMeshSpec`
 
-This guide explains what each theorem in `ConvMeshSpec` proves in plain English, along with its exact formal name and Trusted Computing Base (TCB---the small set of components trusted outside the proof kernel). The library targets `leanprover/lean4:v4.30.0` with zero Mathlib dependencies for `conv-mesh v1.1.1`. It spans `1,581` domain lines of code (LOC) plus `142` LOC in `AxiomCheck.lean` (`1,723` combined LOC).
+This guide maps every audited declaration in `ConvMeshSpec` to a one-sentence plain-English guarantee for `conv-mesh v1.2.0` on `leanprover/lean4:v4.30.0` (zero Mathlib). The library spans `2,536` domain lines of code (LOC) across 6 modules plus `153` LOC in `AxiomCheck.lean` (`2,689` combined LOC; `45` source theorems).
 
-## 1. Plain-English Guide to the 5 Proof Modules (`14/14` Primary Declarations)
+## 1. Plain-English Guide to the 6 Proof Modules (`23/23` Primary Declarations)
 
-### Module 1: `FencingAndOCC.lean` (`403` LOC)
-Protects shared lockfiles using optimistic concurrency control (OCC---checking whether a file changed before writing), bounded time-to-live (TTL) leases, monotonic logical clocks (`clock_ns`), retired lease histories (`closed_leases`), and operating-system process identifiers (PIDs).
+### Module 1: `FencingAndOCC.lean` (`530` LOC)
+- `thm1_manifest_mutual_exclusion`: Derived purely from `ManifestReachable` with zero external non-overlap hypotheses, any two leases active at timestamp `t` are identical (`l1 = l2`) and satisfy `StoreFenceInv`.
+- `thm2_fencing_token_monotonic_invalidation`: Along any reachable trace (including sibling `tickGlobalFence` advances), both `global_fence` and `resourceFence` advance monotonically and stale tokens below `resourceFence` are permanently denied by `occWriteAdmitted`.
+- `thm2b_in_tx_occ_and_fenced_manifest_release`: Inside `BEGIN IMMEDIATE`, `claimManifestInTx` rejects mismatched non-zero digests, `releaseManifestFenced` rejects stale positive tokens, and `refreshManifestExpiry` never shortens `expires_ns`.
+- `thm3_live_pid_release_protection`: Foreign callers (`caller_cid != owner_cid`) are unconditionally denied, while same-owner releases targeting a protected live OS PID succeed iff `force_live_pid = true` and `0 < presented_tok = lease_tok`.
 
-- `thm1_manifest_mutual_exclusion`: Derived purely from `ManifestReachable` with zero external non-overlap hypotheses: any two leases in `allObservedLeases` active simultaneously at timestamp `t` are identical (`l1 = l2`, hence `l1.owner_cid = l2.owner_cid`), and `StoreFenceInv` holds inductively along every trace.
-- `thm2_fencing_token_monotonic_invalidation`: Along any reachable execution `s0 ->* s ->* s'`, `global_fence` is monotonic and any stale holder whose token falls below `s.global_fence` is permanently rejected (`occWriteAdmitted = false`) in every subsequent reachable state `s'`.
-- `thm3_live_pid_release_protection`: Another agent cannot accidentally steal a lease held by a still-running OS process. Foreign release succeeds if and only if `force_live_pid = true` and the caller presents the exact live token (`0 < presented_tok = lease_tok`).
-
-### Module 2: `HierarchicalSlotsAndHealth.lean` (`348` LOC)
-Coordinates shared local hardware such as GPUs and build VMs, preventing cascading out-of-memory failures from leaked GPU video RAM (VRAM).
-
-- `thm4_hierarchical_drain_exclusion`: When a parent hardware slot enters `EXCLUSIVE_DRAIN`, zero child jobs are active (`active_children = 0`) and every new child claim is denied until the drain finishes.
-- `thm5_health_gated_tainted_recovery`: If a post-release health check detects leaked VRAM, low RAM, or invalid telemetry, the slot locks into `TAINTED_RECOVERY`, blocks all `k` waiting jobs (`blockedWaiters = k`), makes premature `clearTaint` transitions impossible, and remains sticky across sibling `releaseChild` transitions until an explicit verified clean `clearTaint` runs.
-- `thm6_monotonic_lease_renewal_and_reap`: Models `SlotLeaseStep` transitions directly: same-owner renewal preserves `fencing_token` without shortening expiry (`expires_ns <= max new_exp expires_ns`), and any expired or dead-PID lease admits a `reap_and_regrant` transition strictly advancing `fencing_token` with positive remaining TTL.
+### Module 2: `HierarchicalSlotsAndHealth.lean` (`642` LOC)
+- `thm4_hierarchical_drain_exclusion`: Under fixed global thresholds `cfg`, holding `EXCLUSIVE_DRAIN` implies `active_children = 0`, blocks child claims while draining, and requires zero active children to admit a fresh drain.
+- `thm5_health_gated_tainted_recovery`: Under global `cfg`, any failed release health probe enters `TAINTED_RECOVERY`, blocks all `k` queued waiters, rejects premature clears, and persists across sibling releases until a verified clean `clearTaint`.
+- `thm5b_batch_eviction_preserves_parent_taint`: During batch dead-PID eviction (`batchEvict`), any dead health-gated child failing health verification keeps the parent in `TAINTED_RECOVERY` and blocks `drainAdmitted` even if live children drop to zero.
+- `thm5c_multichild_taint_set_clear_completeness`: For distinct tainted children `c1 != c2`, clearing only `c1` preserves `TAINTED_RECOVERY`, clearing both in either order at zero active children restores `cleanFree`, and child clears never clear a `directParent` taint.
+- `thm6_monotonic_lease_renewal_and_reap`: Every same-owner renewal preserves `fencing_token` without shortening expiry, foreign renewals are impossible, and expired or dead-PID leases admit `reap_and_regrant` with strictly advancing token and positive TTL.
+- `thm6b_hierarchical_wait_queue_bounded_drain_liveness`: While `drain_waiters > 0`, new child admissions are blocked so `active_children` never rises, and exactly `active_children` clean releases reach `active_children = 0` with `drainAdmitted = true`.
 
 ### Module 3: `MergeQueueAndDelegation.lean` (`240` LOC)
-Serializes parallel Git worktree commits using compare-and-swap (CAS---an atomic check-and-update) and protects parent-to-child lock handoffs.
+- `thm7_merge_queue_cas_linearizability`: Along every reachable merge-queue trace, `merged_branches.length = tip`, all merged branch IDs remain pairwise distinct, `tip` is monotonic, and every admitted commit holds `merge_queue` with CAS `observed_base = tip`.
+- `thm8_delegated_cas_single_use_and_rollback`: Exact-string delegated transfer rejects prefix spoofs, requires OCC match, clears delegation to `none` after single use while advancing `fencing_token`, and rolls back atomically on failure.
 
-- `thm7_merge_queue_cas_linearizability`: Across every reachable merge-queue trace (and subsequent trace `st ->* st'`), `merged_branches.length = tip`, all merged branch IDs are pairwise distinct (`AllDistinct`), and `st.tip <= st'.tip`. Every admitted commit holds `merge_queue`, sees zero peer manifest locks or dirty conflicts, passes verification, and matches the current tip.
-- `thm8_delegated_cas_single_use_and_rollback`: Over exact `String` conversation IDs, handing a lease to a sub-worker rejects prefix spoofs (`"cid-child" != "cid-child-full"`), requires a matching SHA-256 OCC check, clears delegation to `none` after single use (blocking every subsequent `next_cid`), strictly advances `fencing_token`, and rolls back atomically on failure.
+### Module 4: `NatsRefinement.lean` (`255` LOC)
+- `thm12_nats_multikey_cas_refines_atomic_tree`: Concrete NATS multi-key CAS steps preserve `NatsTreeInv` and stutter-refine atomic `TreeStep cfg`, pending taint blocks both drain and child claims, and partitions deny unsafe local SQLite fallback by default.
 
-### Module 4: `MailboxCacheAndTrust.lean` (`321` LOC)
-Protects LLM prompt key-value caches (KV-cache), blocks untrusted repo configs, and proves non-circular zero-source-code privacy for Abstract Syntax Tree (AST) diagnostic bundles.
+### Module 5: `MailboxCacheAndTrust.lean` (`506` LOC)
+- `thm9_mailbox_at_most_once_bounded_wakeup`: Recorded `(msg_id, recipient_cid)` deliveries remain suppressed after arbitrary ledger prepends, closed/non-target/expired messages are denied, and batch counts stay `<= min(unread, 3)`.
+- `thm9b_concurrent_mailbox_claim_and_sidecar_liveness`: Serialized transactional claims on identical keys never both emit, uncommitted claims leave the ledger unchanged, and remaining open asks keep the wakeup sidecar active.
+- `thm10_zero_gossip_prefix_cache_invariance`: Under `gossip_injection = false` when hooks do not mutate prior turns, quiet turns emit `0` dynamic hook bytes, `preservedTurnCount + activeEventCount = T`, and total injected bytes equal `activeEventCount * notice_bytes`.
+- `thm11a_two_tier_trust_pin_execution_safety`: Executable Tier-B capabilities run if and only if a positive user-pinned SHA-256 hash exactly matches `.conv_mesh.toml`.
+- `thm11b_zero_code_ast_scrub_noninterference`: Non-circular Goguen--Meseguer non-interference guarantees identical raw structural geometry produces identical `scrubFileStrict` output with `copied_source_bytes = 0`.
+- `thm11c_bundle_pipeline_noninterference_and_triage_integrity`: Bundles with identical `SameBundlePublicShape` emit identical strict-scrubbed outputs (masking non-allowlisted exceptions), and triage admits iff privacy, replay, and fingerprint checks all pass.
+- `thm11d_depth1_forest_and_tierB_precedence`: Valid depth-1 slot forests have zero self-loops, zero depth-2 chains, and a unique parent per child, while untrusted repositories always resolve Tier-B settings to defaults.
 
-- `thm9_mailbox_at_most_once_bounded_wakeup`: Recorded deliveries remain permanently suppressed even after arbitrary subsequent deliveries `suffix` are prepended to `DeliveryLedger`; closed, non-target, or expired messages are denied; and per-hook batch counts satisfy `<= min(unread, 3)`.
-- `thm10_zero_gossip_prefix_cache_invariance`: Under `gossip_injection = false`, quiet turns inject `0` dynamic hook bytes, and any `T`-turn trace satisfies `preservedTurnCount + activeEventCount = T` with exact byte accounting `totalInjectedBytes false g b turns = activeEventCount turns * b`.
-- `thm11a_two_tier_trust_pin_execution_safety`: Executable Tier-B commands run if and only if the repository's `.conv_mesh.toml` matches a non-zero user-pinned SHA-256 hash.
-- `thm11b_zero_code_ast_scrub_noninterference`: Proves non-circular Goguen--Meseguer non-interference (`SameRawSpanGeometry` / `SameAstTopology` defined purely on raw file geometry without referencing `scrubSpanStrict`). Any two source files with the same AST geometry produce bit-identical scrubbed output (`scrubFileStrict f1 = scrubFileStrict f2`) with `copied_source_bytes = 0`.
+### Module 6: `Witnesses.lean` (`363` LOC)
+- `witness_four_axis_benchmark_regime`: Constructively instantiates Theorems 1--7, 9, and 10 on the concrete 4-axis benchmark regime (`N=32`, `T=20`, `U=1`, `k=8`, `W=4`) with live-PID and stale-reap checks.
+- `witness_trust_pin_and_scrub_noninterference`: Constructively instantiates Theorems 8, 11a, and 11b on CID prefix-spoof rejection, tampered pins, and secret-versus-public structural scrubbing.
+- `witness_a1_a7_hardened_protocol_regime`: Constructively instantiates Theorems 2b, 5b, 5c, 6b, 9b, 11c, 11d, and 12 across in-tx OCC, sibling fence ticks, batch eviction, multi-child clears, drain liveness, NATS refinement, mailbox claims, and triage.
 
-### Module 5: `Witnesses.lean` (`269` LOC)
-Constructively instantiates all 12 domain theorems (`thm1`--`thm11b`) on non-degenerate multi-step reachable traces to confirm zero vacuous or contradictory hypotheses.
+## 2. Module-Provenance Axiom Audit & 19-Audit Z3 Cross-Checks
 
-- `witness_four_axis_benchmark_regime`: Verifies distinct-lease mutual exclusion (`l1 != l2`), reachable dead-PID and TTL-expired manifest reaps followed by OCC commit (`tok 1 -> 3`), drain exclusion, reachable sticky `TAINTED_RECOVERY` blocking `8/8` GPU jobs on a `2,400` MB VRAM leak even across a clean sibling release, 4-worker serialized merge queue (`tip = 4`), `19/20` KV-cache preserved turns (`128` B vs. `5,860` B), batch cap `<= 3`, stale-PID reap, and live-PID protection.
-- `witness_trust_pin_and_scrub_noninterference`: Verifies exact-string CID prefix-spoof rejection, concrete config-tamper rejection, and proprietary-versus-public AST scrubbing non-interference.
-
-## 2. Module-Provenance Axiom Audit & 12-Audit Z3 Dual-Query Cross-Checks
-
-- **`AxiomCheck.lean` (`142` LOC):** Inspects every constant owned by `ConvMeshSpec` or the root module. It certifies all `14/14` primary declarations plus `353` elaborated `.thmInfo`, `484` `.defnInfo`, and `29` `.recInfo` constants (plus inductives and constructors) strictly within `[propext, Classical.choice, Quot.sound]`, with zero namespace exemptions on `.axiomInfo`/`.opaqueInfo` and exact raw-name membership blocking private shadows. Seven automated `--stdin` hostile tests (`scripts/run_axiom_negative_tests.py`: `priv_axiom`, `root_axiom`, `audit_ns_axiom`, `native_def`, `opaque_const`, `root_unlisted_thm`, `priv_unlisted_thm`) all fail with explicit `AUDIT FAILED:` errors.
-- **`diagnostics/z3_smt_crosscheck.py` (`12/12` PASS):** Independently cross-checks every domain theorem (`thm1`--`thm11b`, 1-to-1) using seeded, timeout-bounded Z3 `5.1.0` SMT solving. Each of the 12 audits executes three genuine Z3 queries (36 total): an `unsat` safety proof, a reachable `sat` witness, and a guard-removal `sat` counterexample.
+- **`AxiomCheck.lean` (`153` LOC):** Audits all `23/23` primary declarations plus every elaborated `.thmInfo`, `.defnInfo`, `.inductInfo`, `.ctorInfo`, and `.recInfo` constant owned by `ConvMeshSpec` strictly within `[propext, Classical.choice, Quot.sound]`. `scripts/run_axiom_negative_tests.py` confirms `9/9` hostile injections fail with `AUDIT FAILED:` and a Lean `claim_drain` guard-removal mutation-kill breaks elaboration.
+- **`diagnostics/z3_smt_crosscheck.py` (`19/19` PASS):** Independently cross-checks all 20 domain theorems in Z3 `5.1.0` (`57` queries: `unsat` safety, reachable `sat` witness, and guard-removal `sat` counterexample, with up to `k=4` bounded model checking).
 
 ## 3. Verified Key References
 
@@ -59,7 +60,7 @@ Constructively instantiates all 12 domain theorems (`thm1`--`thm11b`) on non-deg
 12. L. de Moura and N. Bjorner, "Z3: An Efficient SMT Solver," TACAS, LNCS 4963, pp. 337-340, 2008.
 13. M. Nikolaev, "Claim Plane: Enforceable Change Intents and Dynamic Scope for Parallel Coding Agents," arXiv:2607.21909, 2026.
 14. H. Zhao, "Aegis OS: A Transactional Multi-Tenant Operating System Runtime for Eliminating Authorization Fatigue in Autonomous Coding Agents," arXiv:2611.08516, 2026.
-15. S. Cho and D. Lee, "AgentRoom: Concurrent Multi-Agent Coding in a Conflict-Free Replicated Data Type (CRDT)-Backed Shared Workspace," NeurIPS 2026 (arXiv:2608.23740), 2026.
+15. S. Cho and D. Lee, "AgentRoom: Concurrent Multi-Agent Coding in a CRDT-Backed Shared Workspace," NeurIPS 2026 (arXiv:2608.23740), 2026.
 16. R. Mediratta et al., "Decentralized Multi-Agent Coordination and Communication in Shared Codebases (ParallACT)," arXiv:2611.00314, 2026.
 17. P. Barbaste et al., "Harness Engineering: Anatomy, Architecture, and Evolution of Coding Agents," arXiv:2609.00006, 2026.
 18. S. Khan, "S-Bus: Automatic Read-Set Reconstruction for Multi-Agent LLM State Coordination," arXiv:2605.17076, 2026.

@@ -314,7 +314,7 @@ def build_fig0(out_dir: Path, decl_count: int, z3_count: int, z3_version: str) -
         0.49,
         0.92,
         0.17,
-        "conv-mesh v1.1.1 Wire Adapter + Two-Tier Trust Boundary\nStdio MCP (11 tools) | Hooks (python -I -S -O) | Local A2A & Lazy AST | SHA-256 Pin",
+        "conv-mesh v1.2.0 Wire Adapter + Two-Tier Trust Boundary\nStdio MCP (11 tools) | Hooks (python -I -S -O) | Local A2A & Lazy AST | SHA-256 Pin",
         fc="#EEF3FB",
         ec=C_BLUE,
         fontsize=6.8,
@@ -417,7 +417,7 @@ def build_fig0(out_dir: Path, decl_count: int, z3_count: int, z3_version: str) -
         0.02,
         0.92,
         0.16,
-        f"AxiomCheck.lean (Module-Provenance) + Z3 {z3_version} ({z3_count} Audits)\nZero Mathlib | Standard Axioms Only | 7/7 Negative Injections Rejected",
+        f"AxiomCheck.lean (Module-Provenance) + Z3 {z3_version} ({z3_count} Audits)\nZero Mathlib | Standard Axioms Only | 9/9 Hostile Rejected + Mutation-Kill",
         fc=C_BG_ORANGE,
         ec=C_ORANGE,
         fontsize=6.6,
@@ -430,44 +430,72 @@ def build_fig0(out_dir: Path, decl_count: int, z3_count: int, z3_version: str) -
 
 def build_fig1(out_dir: Path, bench: Dict[str, Any]) -> Path:
     a1 = bench["axis1_hook_startup"]
-    iso = a1["profile_a_s_o_ms"]
+    ro = a1.get("profile_a_ro_ms", a1["profile_a_s_o_ms"])
+    rw = a1.get("profile_a_rw_occ_ms")
     std = a1["default_python_ms"]
     inp = a1["inproc_pretool_ms"]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.2, 3.3), gridspec_kw={"width_ratios": [1.5, 1.0]})
-    metrics = ["P50", "P95", "P99"]
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.35), gridspec_kw={"width_ratios": [1.55, 1.0]})
+    metrics = ["P50 (Med)", "P95", "P99"]
     x = np.arange(len(metrics))
-    w = 0.34
-    iso_vals = [iso["p50"], iso["p95"], iso["p99"]]
-    std_vals = [std["p50"], std["p95"], std["p99"]]
-
+    ro_vals = [float(ro["p50"]), float(ro["p95"]), float(ro["p99"])]
+    std_vals = [float(std["p50"]), float(std["p95"]), float(std["p99"])]
     flags_str = " ".join(a1.get("flags", ["-I", "-S", "-O"]))
-    b1 = ax1.bar(x - w / 2, iso_vals, w, label=f"conv-mesh (python {flags_str})", color=C_BLUE, edgecolor=C_DARK, lw=0.6)
-    b2 = ax1.bar(x + w / 2, std_vals, w, label="Default python", color=C_ORANGE, edgecolor=C_DARK, lw=0.6)
+    all_left = list(ro_vals + std_vals)
+
+    if isinstance(rw, dict):
+        w = 0.26
+        rw_vals = [float(rw["p50"]), float(rw["p95"]), float(rw["p99"])]
+        all_left.extend(rw_vals)
+        ro_err = [[max(0.0, float(ro["p50"]) - float(ro.get("p25", ro["p50"]))), 0.0, 0.0],
+                  [max(0.0, float(ro.get("p75", ro["p50"])) - float(ro["p50"])), 0.0, 0.0]]
+        std_err = [[max(0.0, float(std["p50"]) - float(std.get("p25", std["p50"]))), 0.0, 0.0],
+                   [max(0.0, float(std.get("p75", std["p50"])) - float(std["p50"])), 0.0, 0.0]]
+        rw_err = [[max(0.0, float(rw["p50"]) - float(rw.get("p25", rw["p50"]))), 0.0, 0.0],
+                  [max(0.0, float(rw.get("p75", rw["p50"])) - float(rw["p50"])), 0.0, 0.0]]
+        b1 = ax1.bar(x - w, ro_vals, w, yerr=ro_err, capsize=2.5, error_kw={"lw": 0.9, "ecolor": C_DARK},
+                     label=f"RO ({flags_str})", color=C_BLUE, edgecolor=C_DARK, lw=0.6)
+        b2 = ax1.bar(x, std_vals, w, yerr=std_err, capsize=2.5, error_kw={"lw": 0.9, "ecolor": C_DARK},
+                     label="Default python (RO)", color=C_ORANGE, edgecolor=C_DARK, lw=0.6)
+        b3 = ax1.bar(x + w, rw_vals, w, yerr=rw_err, capsize=2.5, error_kw={"lw": 0.9, "ecolor": C_DARK},
+                     label=f"RW OCC/shell ({flags_str})", color=C_PURPLE, edgecolor=C_DARK, lw=0.6)
+        bar_groups = (b1, b2, b3)
+        pad_top = max(all_left) * 0.055
+    else:
+        w = 0.34
+        b1 = ax1.bar(x - w / 2, ro_vals, w, label=f"conv-mesh ({flags_str})", color=C_BLUE, edgecolor=C_DARK, lw=0.6)
+        b2 = ax1.bar(x + w / 2, std_vals, w, label="Default python", color=C_ORANGE, edgecolor=C_DARK, lw=0.6)
+        bar_groups = (b1, b2)
+        pad_top = max(all_left) * 0.025
+
     ax1.set_xticks(x)
     ax1.set_xticklabels(metrics)
     ax1.set_ylabel("Cold-Start Latency (ms)")
     warmup_n = a1.get("warmup_trials_discarded", 0)
     warmup_note = f", {warmup_n} warmup" if warmup_n else ""
-    ax1.set_title(f"(a) Subprocess PreToolUse Cold Start (n={a1['spawn_trials']}{warmup_note})")
-    ax1.set_ylim(0, max(iso_vals + std_vals) * 1.24)
-    ax1.legend(loc="upper left", frameon=True, framealpha=0.92)
-    for bars in (b1, b2):
-        for bar in bars:
+    ax1.set_title(f"(a) Subprocess PreToolUse (n={a1['spawn_trials']}{warmup_note}; P50 IQR bars)")
+    ax1.set_ylim(0, max(all_left) * 1.28)
+    ax1.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=6.9)
+    for bars in bar_groups:
+        for idx_b, bar in enumerate(bars):
             h = bar.get_height()
-            ax1.text(bar.get_x() + bar.get_width() / 2, h + max(std_vals) * 0.02, f"{h:.1f}", ha="center", va="bottom", fontsize=7.2)
-    _assert_unclipped(ax1, iso_vals + std_vals, "fig1a")
+            y_lbl = h + (pad_top if idx_b == 0 else max(all_left) * 0.022)
+            ax1.text(bar.get_x() + bar.get_width() / 2, y_lbl, f"{h:.1f}", ha="center", va="bottom", fontsize=6.8)
+    _assert_unclipped(ax1, all_left, "fig1a")
 
-    inp_vals = [inp["p50"], inp["p95"], inp["p99"]]
-    b3 = ax2.bar(x, inp_vals, 0.52, color=C_GREEN, edgecolor=C_DARK, lw=0.6, label="In-process evaluate_payload")
+    inp_vals = [float(inp["p50"]), float(inp["p95"]), float(inp["p99"])]
+    inp_err = [[max(0.0, float(inp["p50"]) - float(inp.get("p25", inp["p50"]))), 0.0, 0.0],
+               [max(0.0, float(inp.get("p75", inp["p50"])) - float(inp["p50"])), 0.0, 0.0]]
+    b_in = ax2.bar(x, inp_vals, 0.50, yerr=inp_err, capsize=2.5, error_kw={"lw": 0.9, "ecolor": C_DARK},
+                   color=C_GREEN, edgecolor=C_DARK, lw=0.6, label="In-process evaluate_payload")
     ax2.set_xticks(x)
     ax2.set_xticklabels(metrics)
     ax2.set_ylabel("In-Process Latency (ms)")
     ax2.set_title(f"(b) Steady-State In-Proc Hook (n={a1['inproc_trials']})")
     ax2.set_ylim(0, max(inp_vals) * 1.28)
-    for bar in b3:
+    for bar in b_in:
         h = bar.get_height()
-        ax2.text(bar.get_x() + bar.get_width() / 2, h + max(inp_vals) * 0.025, f"{h:.2f}", ha="center", va="bottom", fontsize=7.2)
+        ax2.text(bar.get_x() + bar.get_width() / 2, h + max(inp_vals) * 0.045, f"{h:.2f}", ha="center", va="bottom", fontsize=7.1)
     _assert_unclipped(ax2, inp_vals, "fig1b")
 
     fig.tight_layout(w_pad=1.6)
@@ -481,49 +509,64 @@ def build_fig2(out_dir: Path, bench: Dict[str, Any]) -> Path:
     lost = [int(r["unguarded_lost_updates"]) for r in rows]
     sb = [int(r["occ_split_brain_events"]) for r in rows]
     dr = [int(r["drain_child_violations"]) for r in rows]
-    wall = [float(r["occ_wall_ms"]) for r in rows]
+    waves = int(a2.get("occ_waves_per_n", 1))
     mq = a2["worktree_merge_queue"]
     reap = a2["stale_pid_fencing_recovery"]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.4, 3.4))
+    pre_meds = [float(r["prewarmed_occ_wall_ms"]["median"]) if isinstance(r.get("prewarmed_occ_wall_ms"), dict) else float(r["occ_wall_ms"]) for r in rows]
+    pre_lo = [max(0.0, m - float(r["prewarmed_occ_wall_ms"]["p25"])) if isinstance(r.get("prewarmed_occ_wall_ms"), dict) else 0.0 for r, m in zip(rows, pre_meds)]
+    pre_hi = [max(0.0, float(r["prewarmed_occ_wall_ms"]["p75"]) - m) if isinstance(r.get("prewarmed_occ_wall_ms"), dict) else 0.0 for r, m in zip(rows, pre_meds)]
+    has_cold = all(isinstance(r.get("cold_init_occ_wall_ms"), dict) for r in rows)
+    cold_meds = [float(r["cold_init_occ_wall_ms"]["median"]) for r in rows] if has_cold else []
+    cold_lo = [max(0.0, m - float(r["cold_init_occ_wall_ms"]["p25"])) for r, m in zip(rows, cold_meds)] if has_cold else []
+    cold_hi = [max(0.0, float(r["cold_init_occ_wall_ms"]["p75"]) - m) for r, m in zip(rows, cold_meds)] if has_cold else []
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.55))
     x = np.arange(len(ws))
     w = 0.28
-    b_un = ax1.bar(x - w, lost, w, color=C_ORANGE, edgecolor=C_DARK, lw=0.6, label="Unguarded RMW Lost Updates")
+    b_un = ax1.bar(x - w, lost, w, color=C_ORANGE, edgecolor=C_DARK, lw=0.6, label=f"Unguarded RMW Lost ({sum(lost)})")
     ax1.bar(x, sb, w, color=C_BLUE, edgecolor=C_DARK, lw=0.6, label="conv-mesh OCC Split-Brain (0)")
     ax1.bar(x + w, dr, w, color=C_GREEN, edgecolor=C_DARK, lw=0.6, label="conv-mesh Drain Violations (0)")
     ax1.set_xticks(x)
     ax1.set_xticklabels([f"N={n}" for n in ws])
     ax1.set_ylabel("Integrity Violations (Count)")
-    ax1.set_title(f"(a) Concurrent Lockfile & Drain Safety (N=2{EN_DASH}32)")
+    ax1.set_title(f"(a) Spawned Process Safety (N=2{EN_DASH}32, {waves} waves/N)")
     ax1.set_ylim(0, max(lost + [1]) * 1.24)
-    ax1.legend(loc="upper left", frameon=True, framealpha=0.92)
+    ax1.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=6.9)
     for bar in b_un:
         h = bar.get_height()
-        ax1.text(bar.get_x() + bar.get_width() / 2, h + max(lost) * 0.02, f"{int(h)}", ha="center", va="bottom", fontsize=7.3)
+        ax1.text(bar.get_x() + bar.get_width() / 2, h + max(lost) * 0.02, f"{int(h)}", ha="center", va="bottom", fontsize=7.2)
     _assert_unclipped(ax1, lost + sb + dr, "fig2a")
 
-    ax2.plot(ws, wall, marker="o", color=C_BLUE, lw=1.8, markersize=5.5, label="SQLite WAL OCC Wave Wall Time")
-    ax2.set_xlabel("Concurrent Agent Workers (N)")
-    ax2.set_ylabel("Contention Wave Wall Time (ms)")
-    ax2.set_title("(b) OCC Contention Latency & Recovery Summary")
+    ax2.errorbar(ws, pre_meds, yerr=[pre_lo, pre_hi], marker="o", capsize=2.8, color=C_BLUE, lw=1.7, markersize=5.0,
+                 label="Prewarmed SQLite (med + IQR)")
+    ys_right = [m + hi for m, hi in zip(pre_meds, pre_hi)]
+    if has_cold:
+        ax2.errorbar(ws, cold_meds, yerr=[cold_lo, cold_hi], marker="s", linestyle="--", capsize=2.8, color=C_ORANGE,
+                     lw=1.5, markersize=4.6, label="Cold-Init SQLite (med + IQR)")
+        ys_right.extend(m + hi for m, hi in zip(cold_meds, cold_hi))
+    ax2.set_xlabel("Spawned Concurrent Agent Processes (N)")
+    ax2.set_ylabel("Wave Wall Time (ms, Med & IQR)")
+    ax2.set_title("(b) Multiprocess OCC Scaling & Merge Summary")
     ax2.set_xticks(ws)
-    ax2.set_ylim(0, max(wall) * 1.32)
-    for wx, wy in zip(ws, wall):
-        ax2.text(wx, wy + max(wall) * 0.03, f"{wy:.1f}", ha="center", va="bottom", fontsize=7.2)
+    ax2.set_ylim(0, max(ys_right) * 1.38)
+    ax2.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=6.8)
+    expected_merges = int(mq.get("total_expected_merges", mq["parallel_worktrees"]))
+    mq_waves = int(mq.get("waves", 1))
     note = (
         f"Stale PID reap: {reap['reap_ms']:.1f} ms (monotonic={reap['fencing_token_monotonic']})\n"
-        f"Worktree queue: {mq['commits_preserved']}/{mq['parallel_worktrees']} commits preserved\n"
-        f"Mean wait+merge: {mq['mean_merge_ms']:.1f} ms | Total lost writes: 0"
+        f"Worktree queue ({mq_waves}x{mq['parallel_worktrees']}): {mq['commits_preserved']}/{expected_merges} commits\n"
+        f"Mean wait+merge: {mq['mean_merge_ms']:.1f} ms | Lost writes: 0"
     )
     ax2.text(
         0.04,
-        0.72,
+        0.54,
         note,
         transform=ax2.transAxes,
-        fontsize=6.9,
-        bbox=dict(boxstyle="round,pad=0.35", fc=C_BG_GREEN, ec=C_GREEN, lw=0.8),
+        fontsize=6.7,
+        bbox=dict(boxstyle="round,pad=0.32", fc=C_BG_GREEN, ec=C_GREEN, lw=0.8),
     )
-    _assert_unclipped(ax2, wall, "fig2b")
+    _assert_unclipped(ax2, ys_right, "fig2b")
 
     fig.tight_layout(w_pad=1.6)
     return _save(fig, out_dir, "fig2_occ_scaling_contention.pdf")
@@ -534,14 +577,14 @@ def build_fig3(out_dir: Path, bench: Dict[str, Any]) -> Path:
     cm = a3["conv_mesh"]
     ng = a3["naive_hook_gossip"]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.2, 3.2))
-    labels = ["conv-mesh\n(Zero-Gossip + Unread-Once)", "Naive Per-Turn\nHook Gossip"]
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.4, 3.25))
+    labels = ["conv-mesh\n(Zero-Gossip + Unread-Once)", "Executed Naive\nHook Gossip"]
     pres = [float(cm["prefix_preserved_turns_pct"]), float(ng["prefix_preserved_turns_pct"])]
     b1 = ax1.bar([0, 1], pres, 0.48, color=[C_GREEN, C_ORANGE], edgecolor=C_DARK, lw=0.6)
     ax1.set_xticks([0, 1])
     ax1.set_xticklabels(labels)
-    ax1.set_ylabel("Prefix-Preserved Turns (%)")
-    ax1.set_title(f"(a) KV-Cache Prefix Preservation ({a3['turns']} Turns)")
+    ax1.set_ylabel("Zero-Mutation Quiet Turns (%)")
+    ax1.set_title(f"(a) Turn-Level Zero-Mutation ({a3['turns']} Turns)")
     ax1.set_ylim(0, 114)
     for bar in b1:
         h = bar.get_height()
@@ -552,7 +595,7 @@ def build_fig3(out_dir: Path, bench: Dict[str, Any]) -> Path:
         f"Lean Thm. 10 exact law:\n(T-U)/T = ({a3['turns']}-{cm['mutated_turns']})/{a3['turns']}",
         transform=ax1.transAxes,
         ha="center",
-        fontsize=7.1,
+        fontsize=7.0,
         bbox=dict(boxstyle="round,pad=0.32", fc=C_BG_LIGHT, ec=C_BLUE, lw=0.8),
     )
     _assert_unclipped(ax1, pres, "fig3a")
@@ -562,11 +605,24 @@ def build_fig3(out_dir: Path, bench: Dict[str, Any]) -> Path:
     ax2.set_xticks([0, 1])
     ax2.set_xticklabels(labels)
     ax2.set_ylabel("Est. Injected Hook Tokens (chars/4)")
-    ax2.set_title(f"(b) Hook Context Injection ({a3['context_byte_reduction_pct']:.2f}% Reduction)")
-    ax2.set_ylim(0, max(toks) * 1.24)
+    ax2.set_title(f"(b) Hook Byte Accounting ({a3['context_byte_reduction_pct']:.2f}% Cut)")
+    ax2.set_ylim(0, max(toks) * 1.28)
     for bar in b2:
         h = bar.get_height()
         ax2.text(bar.get_x() + bar.get_width() / 2, h + max(toks) * 0.025, f"{h:.1f}", ha="center", va="bottom", fontsize=7.6, fontweight="bold")
+    sweep = a3.get("parametric_sweep") or []
+    if sweep:
+        lo_cut = min(float(s["hook_byte_reduction_pct"]) for s in sweep)
+        hi_cut = max(float(s["hook_byte_reduction_pct"]) for s in sweep)
+        ax2.text(
+            0.28,
+            0.60,
+            f"9-pt sweep (u/T=5{EN_DASH}25%):\n{lo_cut:.1f}%{EN_DASH}{hi_cut:.1f}% byte cut",
+            transform=ax2.transAxes,
+            ha="center",
+            fontsize=6.9,
+            bbox=dict(boxstyle="round,pad=0.30", fc=C_BG_LIGHT, ec=C_BLUE, lw=0.8),
+        )
     _assert_unclipped(ax2, toks, "fig3b")
 
     fig.tight_layout(w_pad=1.6)
@@ -577,19 +633,21 @@ def build_fig4(out_dir: Path, bench: Dict[str, Any]) -> Path:
     a4 = bench["axis4_fault_containment"]
     n_sub = int(a4["subsequent_workers_tested"])
     blocked = int(a4["blocked_while_tainted"])
+    ctrl_blocked = int(a4.get("control_blocked_while_tainted", 0))
     pct = float(a4["containment_pct"])
+    ctrl_pct = float(a4["unguarded_containment_pct"])
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.4, 3.2), gridspec_kw={"width_ratios": [1.0, 1.25]})
-    vals = [pct, float(a4["unguarded_containment_pct"])]
+    vals = [pct, ctrl_pct]
     b1 = ax1.bar([0, 1], vals, 0.48, color=[C_GREEN, C_ORANGE], edgecolor=C_DARK, lw=0.6)
     ax1.set_xticks([0, 1])
-    ax1.set_xticklabels(["conv-mesh\n(TAINTED_RECOVERY)", "Unguarded\nCompute Queue"])
+    ax1.set_xticklabels(["conv-mesh\n(TAINTED_RECOVERY)", "Executed Control\n(NeutralHealthProvider)"])
     ax1.set_ylabel("Cascading Jobs Blocked (%)")
-    ax1.set_title(f"(a) Fault Containment on 2,400 MB VRAM Leak ({blocked}/{n_sub})")
+    ax1.set_title(f"(a) Fault-Injection Containment ({blocked}/{n_sub} vs {ctrl_blocked}/{n_sub})")
     ax1.set_ylim(0, 118)
-    for bar, lbl in zip(b1, [f"{blocked}/{n_sub} ({pct:.0f}%)", f"0/{n_sub} (0%)"]):
+    for bar, lbl in zip(b1, [f"{blocked}/{n_sub} ({pct:.0f}%)", f"{ctrl_blocked}/{n_sub} ({ctrl_pct:.0f}%)"]):
         h = bar.get_height()
-        ax1.text(bar.get_x() + bar.get_width() / 2, h + 3.0, lbl, ha="center", va="bottom", fontsize=7.5, fontweight="bold")
+        ax1.text(bar.get_x() + bar.get_width() / 2, h + 3.0, lbl, ha="center", va="bottom", fontsize=7.4, fontweight="bold")
     _assert_unclipped(ax1, vals, "fig4a")
 
     ax2.set_xlim(0, 1)

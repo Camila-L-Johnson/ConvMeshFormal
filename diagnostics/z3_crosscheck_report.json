@@ -1,13 +1,18 @@
 {
   "ok": true,
+  "all_passed": true,
+  "all_non_vacuous": true,
   "z3_version": "5.1.0",
-  "audit_count": 12,
+  "audit_count": 19,
+  "query_count": 57,
+  "k_step_bmc_depth": 4,
   "audits": [
     {
       "audit": "audit_01_thm1_manifest_mutex",
       "theorems": [
         "thm1_manifest_mutual_exclusion"
       ],
+      "bmc_steps": 4,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",
@@ -18,6 +23,7 @@
       "theorems": [
         "thm2_fencing_token_monotonic_invalidation"
       ],
+      "bmc_steps": 4,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",
@@ -28,6 +34,7 @@
       "theorems": [
         "thm3_live_pid_release_protection"
       ],
+      "bmc_steps": 1,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",
@@ -38,6 +45,7 @@
       "theorems": [
         "thm4_hierarchical_drain_exclusion"
       ],
+      "bmc_steps": 4,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",
@@ -48,6 +56,7 @@
       "theorems": [
         "thm5_health_gated_tainted_recovery"
       ],
+      "bmc_steps": 4,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",
@@ -58,6 +67,7 @@
       "theorems": [
         "thm6_monotonic_lease_renewal_and_reap"
       ],
+      "bmc_steps": 1,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",
@@ -68,6 +78,7 @@
       "theorems": [
         "thm7_merge_queue_cas_linearizability"
       ],
+      "bmc_steps": 4,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",
@@ -78,6 +89,7 @@
       "theorems": [
         "thm8_delegated_cas_single_use_and_rollback"
       ],
+      "bmc_steps": 1,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",
@@ -88,6 +100,7 @@
       "theorems": [
         "thm9_mailbox_at_most_once_bounded_wakeup"
       ],
+      "bmc_steps": 1,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",
@@ -98,6 +111,7 @@
       "theorems": [
         "thm10_zero_gossip_prefix_cache_invariance"
       ],
+      "bmc_steps": 4,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",
@@ -108,6 +122,7 @@
       "theorems": [
         "thm11a_two_tier_trust_pin_execution_safety"
       ],
+      "bmc_steps": 1,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",
@@ -118,6 +133,85 @@
       "theorems": [
         "thm11b_zero_code_ast_scrub_noninterference"
       ],
+      "bmc_steps": 1,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_13_thm5b_batch_evict_parent_taint",
+      "theorems": [
+        "thm5b_batch_eviction_preserves_parent_taint"
+      ],
+      "bmc_steps": 1,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_14_thm5c_multichild_taint_clear",
+      "theorems": [
+        "thm5c_multichild_taint_set_clear_completeness"
+      ],
+      "bmc_steps": 1,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_15_thm6b_drain_waiter_liveness",
+      "theorems": [
+        "thm6b_hierarchical_wait_queue_bounded_drain_liveness"
+      ],
+      "bmc_steps": 4,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_16_thm12_nats_multikey_refinement",
+      "theorems": [
+        "thm12_nats_multikey_cas_refines_atomic_tree"
+      ],
+      "bmc_steps": 4,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_17_thm2b_in_tx_occ_fenced_release",
+      "theorems": [
+        "thm2b_in_tx_occ_and_fenced_manifest_release"
+      ],
+      "bmc_steps": 1,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_18_thm9b_concurrent_mailbox_atomic",
+      "theorems": [
+        "thm9b_concurrent_mailbox_claim_and_sidecar_liveness"
+      ],
+      "bmc_steps": 1,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_19_thm11cd_bundle_ni_triage_forest",
+      "theorems": [
+        "thm11c_bundle_pipeline_noninterference_and_triage_integrity",
+        "thm11d_depth1_forest_and_tierB_precedence"
+      ],
+      "bmc_steps": 1,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",

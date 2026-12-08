@@ -25,9 +25,9 @@ class TestConvMeshFormalParityAndHardening(unittest.TestCase):
     def test_live_parity_clean_pass(self) -> None:
         res = cpp.check_parity(ROOT)
         self.assertTrue(res["ok"], f"Live parity failed: {res['errors']}")
-        self.assertEqual(res["audited_decls_count"], 14)
-        self.assertEqual(res["source_thms_count"], 31)
-        self.assertEqual(res["z3_audits"], 12)
+        self.assertEqual(res["audited_decls_count"], 23)
+        self.assertEqual(res["source_thms_count"], 45)
+        self.assertEqual(res["z3_audits"], 19)
         self.assertEqual(res["bib_entries"], res["cited_entries"])
         self.assertEqual(len(res["figures_verified"]), 5)
         self.assertTrue(res["blueprint_verified"])
@@ -60,7 +60,7 @@ class TestConvMeshFormalParityAndHardening(unittest.TestCase):
             tmp_root = _copy_release_tree(td)
             tex_p = tmp_root / "paper" / "main.tex"
             txt = tex_p.read_text(encoding="utf-8")
-            mutated = txt.replace(r"\code{FencingAndOCC.lean} & 403 &", r"\code{FencingAndOCC.lean} & 999 &")
+            mutated = txt.replace(r"\code{FencingAndOCC.lean} & 530 &", r"\code{FencingAndOCC.lean} & 999 &")
             self.assertNotEqual(txt, mutated)
             tex_p.write_text(mutated, encoding="utf-8", newline="\n")
             res = cpp.check_parity(tmp_root)
@@ -137,10 +137,29 @@ class TestConvMeshFormalParityAndHardening(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="cmf_ver_") as td:
             tmp_root = _copy_release_tree(td)
             barrel_p = tmp_root / "lean4" / "ConvMeshSpec.lean"
-            barrel_p.write_text(barrel_p.read_text(encoding="utf-8").replace("v1.1.1", "v1.1.0"), encoding="utf-8", newline="\n")
+            barrel_p.write_text(barrel_p.read_text(encoding="utf-8").replace("v1.2.0", "v1.1.1"), encoding="utf-8", newline="\n")
             res = cpp.check_parity(tmp_root)
             self.assertFalse(res["ok"])
             self.assertTrue(any("ConvMeshSpec.lean version banner" in e for e in res["errors"]))
+
+    def test_cross_repo_conv_mesh_root_parity_and_mismatch_detected(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="cmf_xrepo_") as td:
+            cm_ok = Path(td) / "ConvMesh"
+            (cm_ok / "src" / "conv_mesh").mkdir(parents=True)
+            (cm_ok / "plugin_bundle").mkdir(parents=True)
+            (cm_ok / "benchmarks").mkdir(parents=True)
+            (cm_ok / "pyproject.toml").write_text('[project]\nname = "conv-mesh"\nversion = "1.2.0"\n', encoding="utf-8")
+            (cm_ok / "src" / "conv_mesh" / "__init__.py").write_text('__version__ = "1.2.0"\n', encoding="utf-8")
+            (cm_ok / "plugin_bundle" / "plugin.json").write_text('{"version": "1.2.0"}\n', encoding="utf-8")
+            (cm_ok / "benchmarks" / "run_benchmarks.py").write_text("# bench\n", encoding="utf-8")
+            res_ok = cpp.check_parity(ROOT, conv_mesh_root=cm_ok)
+            self.assertTrue(res_ok["ok"], res_ok["errors"])
+            self.assertTrue(res_ok["conv_mesh_cross_repo_verified"])
+
+            (cm_ok / "pyproject.toml").write_text('[project]\nname = "conv-mesh"\nversion = "1.1.1"\n', encoding="utf-8")
+            res_bad = cpp.check_parity(ROOT, conv_mesh_root=cm_ok)
+            self.assertFalse(res_bad["ok"])
+            self.assertTrue(any("Cross-repo version mismatch" in e for e in res_bad["errors"]))
 
     def test_negative_mutation_z3_tri_query_failure_detected(self) -> None:
         with tempfile.TemporaryDirectory(prefix="cmf_z3_") as td:

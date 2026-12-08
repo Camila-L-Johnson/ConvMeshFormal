@@ -2,10 +2,12 @@
 """
 scripts/run_axiom_negative_tests.py
 ===================================
-Automated 7-vector hostile-injection negative test suite for
-`lean4/ConvMeshSpec/AxiomCheck.lean`.
+Automated 8-vector hostile-injection negative test suite for
+`lean4/ConvMeshSpec/AxiomCheck.lean` plus a Lean 4 mutation-kill check
+verifying that `drainAdmitted st = true` is load-bearing in
+`TreeStep.claim_drain` (`HierarchicalSlotsAndHealth.lean`).
 
-Feeds 7 distinct hostile Lean 4 snippets spliced cleanly at root scope right
+Feeds 8 distinct hostile Lean 4 snippets spliced cleanly at root scope right
 before `#verify_standard_axioms` into `lake env lean -DwarningAsError=true --stdin`
 and requires EVERY hostile injection to fail elaboration with the exact
 expected `AUDIT FAILED:` diagnostic (never a syntax error).
@@ -21,6 +23,7 @@ from typing import Dict, List, Tuple
 ROOT = Path(__file__).resolve().parent.parent
 LEAN_DIR = ROOT / "lean4"
 AXIOM_CHECK_PATH = LEAN_DIR / "ConvMeshSpec" / "AxiomCheck.lean"
+HIERARCHICAL_PATH = LEAN_DIR / "ConvMeshSpec" / "HierarchicalSlotsAndHealth.lean"
 
 # (vector_name, root_scope_lean_snippet, expected_audit_error_substring)
 HOSTILE_VECTORS: List[Tuple[str, str, str]] = [
@@ -59,7 +62,54 @@ HOSTILE_VECTORS: List[Tuple[str, str, str]] = [
         "namespace ConvMeshSpec\nprivate theorem thm99_private_unlisted : True := trivial\nend ConvMeshSpec\n",
         "AUDIT FAILED: primary theorem",
     ),
+    (
+        "aux_native_sneak",
+        "theorem _aux_native : 1 + 1 = 2 := by native_decide\n",
+        "AUDIT FAILED: custom axiom '_aux_native",
+    ),
+    (
+        "aux_sorry_sneak",
+        "theorem _aux_sorry : False := sorry\n",
+        "AUDIT FAILED: theorem/lemma '_aux_sorry'",
+    ),
 ]
+
+
+def run_claim_drain_mutation_kill() -> Dict[str, object]:
+    """Verify dropping `(h_ok : drainAdmitted st = true)` from `TreeStep.claim_drain` breaks compilation."""
+    src = HIERARCHICAL_PATH.read_text(encoding="utf-8")
+    target = (
+        "  | claim_drain (st : SlotTreeState)\n"
+        "      (h_ok : drainAdmitted st = true) :\n"
+        "      TreeStep cfg st .claimDrain"
+    )
+    replacement = (
+        "  | claim_drain (st : SlotTreeState)\n"
+        "      (h_ok : True) :\n"
+        "      TreeStep cfg st .claimDrain"
+    )
+    if src.count(target) != 1:
+        raise RuntimeError(f"Expected exactly 1 TreeStep.claim_drain guard anchor in {HIERARCHICAL_PATH}")
+    mutated = src.replace(target, replacement, 1)
+    proc = subprocess.run(
+        ["lake", "env", "lean", "-DwarningAsError=true", "--stdin"],
+        cwd=str(LEAN_DIR),
+        input=mutated,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+    )
+    combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+    killed = proc.returncode != 0 and ("error:" in combined)
+    return {
+        "name": "claim_drain_drop_drainAdmitted_guard",
+        "killed": killed,
+        "returncode": proc.returncode,
+        "excerpt": combined.strip()[:300],
+    }
 
 
 def run_negative_tests() -> Dict[str, object]:
@@ -103,10 +153,15 @@ def run_negative_tests() -> Dict[str, object]:
             }
         )
 
+    mutation_res = run_claim_drain_mutation_kill()
+    mutation_ok = bool(mutation_res["killed"])
+
     return {
-        "ok": all_ok,
+        "ok": all_ok and mutation_ok,
         "vectors_tested": len(HOSTILE_VECTORS),
         "vectors_rejected": sum(1 for r in results if r["rejected"]),
+        "mutation_kill_passed": mutation_ok,
+        "mutation_kill": mutation_res,
         "results": results,
     }
 

@@ -1,17 +1,19 @@
 /-
 ConvMeshSpec/Witnesses.lean
 ===========================
-Module 5 of the zero-Mathlib Lean 4 v4.30.0 formalization for `conv-mesh`.
-Constructive compositional witnesses anchoring ALL 12 domain theorems
-(`thm1`--`thm11b`) to concrete multi-step reachable traces matching the 4-axis
-benchmark regime (`N=32`, `T=20`, `U=1`, `k=8`, `W=4`), live-PID protection,
-lineage delegation, two-tier trust pinning, and zero-code `conv-mesh-diag/v1`
-non-interference.
+Module 6 of the zero-Mathlib Lean 4 v4.30.0 formalization for `conv-mesh`.
+Constructive compositional witnesses anchoring all 20 domain theorems across
+multi-step reachable traces: the 4-axis benchmark regime (`N=32`, `T=20`,
+`U=1`, `k=8`, `W=4`), live-PID protection, lineage delegation, two-tier trust
+pinning, zero-code AST scrubbing, batch eviction, multi-child taint-set clear,
+drain-waiter liveness, NATS multi-key CAS refinement, mailbox claim serialization,
+bundle triage integrity, and depth-1 forest validation.
 -/
 
 import ConvMeshSpec.FencingAndOCC
 import ConvMeshSpec.HierarchicalSlotsAndHealth
 import ConvMeshSpec.MergeQueueAndDelegation
+import ConvMeshSpec.NatsRefinement
 import ConvMeshSpec.MailboxCacheAndTrust
 
 namespace ConvMeshSpec
@@ -101,18 +103,18 @@ private def treeTainted : SlotTreeState :=
 private def treeStillTainted : SlotTreeState :=
   { parent_state := .taintedRecovery, active_children := 0, fencing_token := 4 }
 
-private theorem tree_tainted_reach : TreeReachable SlotTreeState.init treeTainted := by
-  have r1 : TreeReachable SlotTreeState.init treeHeld1 :=
+private theorem tree_tainted_reach : TreeReachable benchHealthCfg SlotTreeState.init treeTainted := by
+  have r1 : TreeReachable benchHealthCfg SlotTreeState.init treeHeld1 :=
     TreeReachable.step (TreeReachable.refl _) (TreeStep.claim_child SlotTreeState.init rfl)
-  have r2 : TreeReachable SlotTreeState.init treeHeld2 :=
+  have r2 : TreeReachable benchHealthCfg SlotTreeState.init treeHeld2 :=
     TreeReachable.step r1 (TreeStep.claim_child treeHeld1 rfl)
-  have h_rel : TreeStep treeHeld2 (.releaseChild benchHealthCfg benchLeakSample) treeTainted :=
-    TreeStep.release_child treeHeld2 benchHealthCfg benchLeakSample (by decide) (by decide)
+  have h_rel : TreeStep benchHealthCfg treeHeld2 (.releaseChild benchLeakSample) treeTainted :=
+    TreeStep.release_child treeHeld2 benchLeakSample (by decide) (by decide)
   exact TreeReachable.step r2 h_rel
 
 private theorem tree_sticky_clean_sibling :
-    TreeStep treeTainted (.releaseChild benchHealthCfg benchCleanSample) treeStillTainted :=
-  TreeStep.release_child treeTainted benchHealthCfg benchCleanSample (by decide) (by decide)
+    TreeStep benchHealthCfg treeTainted (.releaseChild benchCleanSample) treeStillTainted :=
+  TreeStep.release_child treeTainted benchCleanSample (by decide) (by decide)
 
 /-- Concrete 4-worker serialized merge-queue trace advancing `tip` from 0 to 4 across distinct workers. -/
 private def axis2dMq0 : MergeQueueState := MergeQueueState.init
@@ -154,14 +156,9 @@ private theorem axis2d_reach24 : MergeReachable axis2dMq2 axis2dMq4 := by
 
 /--
 Witness 1: Compositional Four-Axis Benchmark Regime Witness.
-Constructively instantiates Theorems 1--7, 9, and 10 on non-degenerate reachable executions:
-  (a) Axis 2c distinct-lease mutual exclusion (`l1 != l2`), dead-PID & TTL reap, monotonic fencing (`tok 1 < 3`), and post-commit invalidation (`occWriteAdmitted = false`);
-  (b) Axis 2b depth-1 `EXCLUSIVE_DRAIN` exclusion (`TreeReachable`) & Axis 4 reachable `TAINTED_RECOVERY`
-      blocking `8/8` subsequent GPU jobs on a `2400 MB` VRAM leak (`vram_delta_x100 = 240000 > 500`) and remaining sticky across clean sibling release;
-  (c) Axis 2d 4-worker serialized merge queue (`axis2dMq0 ->* axis2dMq2 ->* axis2dMq4`) reaching `tip = 4` with `4` distinct preserved branches;
-  (d) Axis 3 KV-cache conservation (`19` quiet turns + `1` unread-once ask = `20`, `128` bytes vs `5860` bytes)
-      and at-most-once mailbox delivery;
-  (e) Theorem 3 live-PID foreign release guard and Theorem 6 stale-PID reap transition.
+Constructively instantiates Theorems 1--7, 9, and 10 on non-degenerate reachable traces
+covering manifest OCC mutual exclusion, global-threshold drain exclusion & sticky taint,
+4-worker serialized merge queue, zero-gossip byte conservation, and live-PID/stale reap guards.
 -/
 theorem witness_four_axis_benchmark_regime :
     (occWriteAdmitted 1 1 100 axis2cSt4 = false ∧ axis2cSt4.global_fence = 3 ∧ axis2cLease1 ≠ axis2cLease2) ∧
@@ -175,8 +172,9 @@ theorem witness_four_axis_benchmark_regime :
      totalInjectedBytes false 293 128 axis3BenchmarkTurns = 128) ∧
     (mailboxDeliverAdmitted true true true 10 2 (recordDelivery 10 2 []) = false ∧
      mailboxBatchCount 1 = 1 ∧ mailboxBatchCount 10 = 3) ∧
-    (externalReleaseAdmitted 2 1 4242 true false 7 7 = false ∧
-     externalReleaseAdmitted 2 1 4242 true true 7 7 = true ∧
+    (externalReleaseAdmitted 2 1 5000 4242 true true true 7 7 = false ∧
+     externalReleaseAdmitted 1 1 5000 4242 true false false 7 7 = false ∧
+     externalReleaseAdmitted 1 1 5000 4242 true false true 7 7 = true ∧
      leaseReapable 130 50 4242 false = true) := by
   have h_t1_distinct : ∀ t : Nat, ¬ (isLeaseActive axis2cLease1 t ∧ isLeaseActive axis2cLease2 t) := by
     intro t h_both
@@ -190,12 +188,15 @@ theorem witness_four_axis_benchmark_regime :
   have h_t2 := thm2_fencing_token_monotonic_invalidation
     axis2cSt2 axis2cSt3 axis2cSt4 1 1 100
     h_t1_inv axis2c_reach23 axis2c_reach34 (by decide)
-  have h_t3_deny := thm3_live_pid_release_protection 2 1 4242 7 7 false (by decide) (by decide)
-  have h_t3_ok := thm3_live_pid_release_protection 2 1 4242 7 7 true (by decide) (by decide)
-  have h_drain_reach : TreeReachable SlotTreeState.init
+  have h_t3_for := (thm3_live_pid_release_protection 2 1 5000 4242 7 7 true true true).1 (by decide)
+  have h_t3_deny := (thm3_live_pid_release_protection 1 1 5000 4242 7 7 true false false).2
+    rfl (by decide) (Or.inr (by decide))
+  have h_t3_ok := (thm3_live_pid_release_protection 1 1 5000 4242 7 7 true false true).2
+    rfl (by decide) (Or.inr (by decide))
+  have h_drain_reach : TreeReachable benchHealthCfg SlotTreeState.init
       { parent_state := .exclusiveDrain, active_children := 0, fencing_token := 1 } :=
     TreeReachable.step (TreeReachable.refl _) (TreeStep.claim_drain SlotTreeState.init rfl)
-  have h_t4 := thm4_hierarchical_drain_exclusion
+  have h_t4 := thm4_hierarchical_drain_exclusion benchHealthCfg
     { parent_state := .exclusiveDrain, active_children := 0, fencing_token := 1 } h_drain_reach
   have _h_tree_reach := tree_tainted_reach
   have _h_t1_disjoint := h_t1_distinct 20
@@ -203,7 +204,7 @@ theorem witness_four_axis_benchmark_regime :
     benchHealthCfg benchLeakSample 8 treeTainted (Or.inr (Or.inl (by decide)))
   have h_sticky : treeStillTainted.parent_state = .taintedRecovery :=
     Decidable.byContradiction fun h_exit => by
-      obtain ⟨_, _, h_eq, _⟩ := h_t5.2.2.2.2.2 rfl (.releaseChild benchHealthCfg benchCleanSample) treeStillTainted tree_sticky_clean_sibling h_exit
+      obtain ⟨_, h_eq, _⟩ := h_t5.2.2.2.2.2 rfl (.releaseChild benchCleanSample) treeStillTainted tree_sticky_clean_sibling h_exit
       cases h_eq
   have h_t6 := thm6_monotonic_lease_renewal_and_reap
     { owner_cid := 1, holder_pid := 4242, expires_ns := 130, fencing_token := 1 }
@@ -213,24 +214,38 @@ theorem witness_four_axis_benchmark_regime :
   have h_t9 := thm9_mailbox_at_most_once_bounded_wakeup true true true 10 2 1 [] []
   have h_t10 := thm10_zero_gossip_prefix_cache_invariance 293 128
     { unread_asks := 0, has_conflict_notice := false } axis3BenchmarkTurns
-  have h_ext_false : externalReleaseAdmitted 2 1 4242 true false 7 7 = false := by
-    cases h : externalReleaseAdmitted 2 1 4242 true false 7 7 with
+  have h_ext_false : externalReleaseAdmitted 1 1 5000 4242 true false false 7 7 = false := by
+    cases h : externalReleaseAdmitted 1 1 5000 4242 true false false 7 7 with
     | false => rfl
     | true => exact absurd (h_t3_deny.mp h).1 (by decide)
-  refine ⟨⟨h_t2.2.2.2, rfl, by decide⟩, ⟨h_t5.2.1, h_t5.2.2.2.1, h_sticky, h_t4.2.1 rfl⟩,
+  refine ⟨⟨h_t2.2.2.2.2.2, rfl, by decide⟩, ⟨h_t5.2.1, h_t5.2.2.2.1, h_sticky, h_t4.2.1 rfl⟩,
           ⟨h_t7.2.1, h_t7.2.2.1, rfl, rfl⟩,
           ⟨by decide, by decide, by rw [h_t10.2.2]; decide⟩,
           ⟨h_t9.1, rfl, rfl⟩,
-          ⟨h_ext_false, h_t3_ok.mpr ⟨rfl, by decide, rfl⟩, h_t6.2.1⟩⟩
+          ⟨h_t3_for, h_ext_false, h_t3_ok.mpr ⟨rfl, by decide, rfl⟩, h_t6.2.2.2.1⟩⟩
+
+private def demoAstSecret : RawAstFile :=
+  { raw_abs_path := "/srv/demo/corp/billing_secret.py"
+    raw_username := "acct_alpha"
+    raw_source_body := "def proprietary_pricing_engine(x): return x * 42"
+    language_ext_id := 1
+    line_ending_id := 1
+    spans := [{ sym_index := 1, parent_index := 0, raw_identifier := "proprietary_pricing_engine",
+                node_kind := .funcDef, start_line := 1, end_line := 1, nesting_depth := 0 }] }
+
+private def demoAstPublic : RawAstFile :=
+  { raw_abs_path := "/tmp/demo/public_demo.py"
+    raw_username := "acct_beta"
+    raw_source_body := "def public_demo_fn(y): return y + 1"
+    language_ext_id := 1
+    line_ending_id := 1
+    spans := [{ sym_index := 1, parent_index := 0, raw_identifier := "public_demo_fn",
+                node_kind := .funcDef, start_line := 1, end_line := 1, nesting_depth := 0 }] }
 
 /--
 Witness 2: Delegated CAS Single-Use, Two-Tier Trust Pin Tamper Rejection & Zero-Code AST Scrubbing Witness.
-Constructively instantiates Theorems 8, 11a, and 11b:
-  (a) Delegated CAS rejects prefix-only CID spoofs (`"cid-child"` != `"cid-child-full"`) and is single-use;
-  (b) Tampered repository `.conv_mesh.toml` digest (`1002 != 1001`) is denied Tier B while valid pin admits;
-  (c) Two files with distinct proprietary paths, usernames, source code, and function
-      identifiers (`proprietary_pricing_engine` vs `public_demo_fn`) satisfy non-circular
-      `SameAstTopology` and produce identical `conv-mesh-diag/v1` traces with `0` copied source bytes.
+Constructively instantiates Theorems 8, 11a, and 11b on CID prefix spoofing,
+tampered trust pins, and non-circular AST topology equivalence.
 -/
 theorem witness_trust_pin_and_scrub_noninterference :
     (let ds : DelegationState :=
@@ -240,24 +255,8 @@ theorem witness_trust_pin_and_scrub_noninterference :
      (applyDelegatedTransfer true true true "cid-child-full" 600 none ds).delegated_to_cid = none) ∧
     tierBExecutionAdmitted 1002 1001 = false ∧
     tierBExecutionAdmitted 1001 1001 = true ∧
-    (let f_secret : RawAstFile :=
-      { raw_abs_path := "/srv/demo/corp/billing_secret.py"
-        raw_username := "acct_alpha"
-        raw_source_body := "def proprietary_pricing_engine(x): return x * 42"
-        language_ext_id := 1
-        line_ending_id := 1
-        spans := [{ sym_index := 1, parent_index := 0, raw_identifier := "proprietary_pricing_engine",
-                    node_kind := .funcDef, start_line := 1, end_line := 1, nesting_depth := 0 }] }
-     let f_public : RawAstFile :=
-      { raw_abs_path := "/tmp/demo/public_demo.py"
-        raw_username := "acct_beta"
-        raw_source_body := "def public_demo_fn(y): return y + 1"
-        language_ext_id := 1
-        line_ending_id := 1
-        spans := [{ sym_index := 1, parent_index := 0, raw_identifier := "public_demo_fn",
-                    node_kind := .funcDef, start_line := 1, end_line := 1, nesting_depth := 0 }] }
-     scrubFileStrict f_secret = scrubFileStrict f_public ∧
-     (scrubFileStrict f_secret).copied_source_bytes = 0) := by
+    (scrubFileStrict demoAstSecret = scrubFileStrict demoAstPublic ∧
+     (scrubFileStrict demoAstSecret).copied_source_bytes = 0) := by
   have h_t8 := thm8_delegated_cas_single_use_and_rollback true true true "cid-child" "cid-child-full" 600
     { is_held := true, owner_cid := "cid-parent", delegated_to_cid := some "cid-child-full"
       fencing_token := 3, expires_ns := 500 }
@@ -265,5 +264,100 @@ theorem witness_trust_pin_and_scrub_noninterference :
   refine ⟨⟨h_t8.2.1 (by decide), rfl⟩, h_t11a.2 (Or.inr (by decide)), rfl, ?_⟩
   apply thm11b_zero_code_ast_scrub_noninterference
   exact ⟨rfl, rfl, ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, trivial⟩⟩
+
+private def evictBatch : List ChildSlotRec :=
+  [ { is_dead := true, health_gated := true, sample := benchLeakSample },
+    { is_dead := true, health_gated := true, sample := benchCleanSample } ]
+
+private def natsHeld1 : NatsTreeState :=
+  { parent_state := .held, active_children := 1, pending_taint := false, fencing_token := 1 }
+
+private def natsPend : NatsTreeState :=
+  { parent_state := .held, active_children := 0, pending_taint := true, fencing_token := 2 }
+
+private def demoBundleSecret : RawDiagBundle :=
+  { ast_file := demoAstSecret, exc_allowlisted := false, raw_exc_name := "ProprietaryEngineFault",
+    privacy_ok := true, replay_ok := true, provided_fp := 777, computed_fp := 777 }
+
+private def demoBundlePublic : RawDiagBundle :=
+  { ast_file := demoAstPublic, exc_allowlisted := false, raw_exc_name := "DemoFault",
+    privacy_ok := true, replay_ok := true, provided_fp := 777, computed_fp := 777 }
+
+private def demoEdges : List HierarchyEdge :=
+  [ { parent := 1, child := 2 }, { parent := 1, child := 3 } ]
+
+/--
+Witness 3: Hardened Protocol Regime Witness (`thm2b`, `thm5b`, `thm5c`, `thm6b`, `thm9b`, `thm11c`, `thm11d`, `thm12`).
+Constructively instantiates in-transaction OCC & fenced manifest release/refresh,
+sibling `tickGlobalFence` preservation, batch eviction taint retention, multi-child
+taint-set clearing, drain-waiter bounded liveness, NATS multi-key CAS refinement,
+mailbox claim serialization, bundle triage non-interference, and depth-1 forest validation.
+-/
+theorem witness_a1_a7_hardened_protocol_regime :
+    (claimManifestInTx 100 200 = false ∧
+     releaseManifestFenced 3 (some 2) axis2cLease3 = false ∧
+     axis2cLease3.expires_ns ≤ (refreshManifestExpiry axis2cLease3 250).expires_ns ∧
+     occWriteAdmitted 3 3 100 { axis2cSt3 with global_fence := 4 } = true) ∧
+    ((batchEvict benchHealthCfg treeHeld2 evictBatch).parent_state = .taintedRecovery ∧
+     drainAdmitted (batchEvict benchHealthCfg treeHeld2 evictBatch) = false) ∧
+    ((clearChildTaint 10 1 (.childSet [10, 20])).1 = .taintedRecovery ∧
+     clearChildTaint 20 0 (clearChildTaint 10 0 (.childSet [10, 20])).2 = (.cleanFree, .none) ∧
+     clearChildTaint 10 1 .directParent = (.taintedRecovery, .directParent)) ∧
+    (childAdmittedQueued treeHeld2 1 = false ∧
+     ∃ st' : SlotTreeState,
+       QueuedTreeSteps benchHealthCfg 1 2 treeHeld2 st' ∧
+       st'.active_children = 0 ∧
+       drainAdmitted st' = true) ∧
+    (NatsTreeInv natsPend ∧
+     (absNats natsPend).parent_state = .taintedRecovery ∧
+     drainAdmitted (absNats natsPend) = false ∧
+     natsPartitionFallbackAllowed false true true true false = false) ∧
+    ((let r1 := claimMailboxTx true (42, 7) []
+      let r2 := claimMailboxTx true (42, 7) r1.2
+      !(r1.1 && r2.1) = true) ∧
+     claimMailboxTx false (42, 7) [] = (false, []) ∧
+     postCommitSidecar true 2 true = true) ∧
+    (scrubBundleStrict demoBundleSecret = scrubBundleStrict demoBundlePublic ∧
+     triageBundleAdmitted demoBundleSecret = true) ∧
+    ((∀ e ∈ demoEdges,
+        e.parent ≠ e.child ∧
+        (∀ e2 ∈ demoEdges, e.child ≠ e2.parent ∧ (e.child = e2.child → e.parent = e2.parent))) ∧
+     resolveTierB false 99 88 10 = 10) := by
+  have h_t2b := thm2b_in_tx_occ_and_fenced_manifest_release 100 200 3 2 axis2cLease3
+  have _h_tick : ManifestStep axis2cSt3 .tickGlobalFence { axis2cSt3 with global_fence := 4 } :=
+    ManifestStep.tick_global_fence axis2cSt3
+  have h_t5b := thm5b_batch_eviction_preserves_parent_taint
+    benchHealthCfg treeHeld2 evictBatch
+    { is_dead := true, health_gated := true, sample := benchLeakSample }
+    (List.Mem.head _) rfl rfl (by decide)
+  have h_t5c := thm5c_multichild_taint_set_clear_completeness 10 20 10 1 (by decide)
+  have h_t6b := thm6b_hierarchical_wait_queue_bounded_drain_liveness
+    benchHealthCfg treeHeld2 benchCleanSample 1
+    (by decide) (by decide) (Or.inr rfl) (by intro h; cases h)
+  have h_nats_step : NatsStep benchHealthCfg natsHeld1 (.releaseChildDeferredTaint benchLeakSample) natsPend :=
+    NatsStep.release_child_deferred_taint natsHeld1 benchLeakSample (by decide) (by decide) (by decide)
+  have h_nats_inv : NatsTreeInv natsHeld1 := by intro h; cases h
+  have h_t12_step :=
+    (thm12_nats_multikey_cas_refines_atomic_tree benchHealthCfg natsHeld1 natsPend
+      (.releaseChildDeferredTaint benchLeakSample) false true true true).1 h_nats_inv h_nats_step
+  have h_t12_pend :=
+    (thm12_nats_multikey_cas_refines_atomic_tree benchHealthCfg natsPend natsPend
+      .reconcilePendingTaint false true true true).2.1 rfl
+  have h_t12_fb :=
+    (thm12_nats_multikey_cas_refines_atomic_tree benchHealthCfg natsPend natsPend
+      .reconcilePendingTaint false true true true).2.2 (Or.inl rfl)
+  have h_t9b := thm9b_concurrent_mailbox_claim_and_sidecar_liveness true true true true (42, 7) 2 []
+  have h_t11c := thm11c_bundle_pipeline_noninterference_and_triage_integrity
+    demoBundleSecret demoBundlePublic demoBundleSecret
+  have h_t11d := thm11d_depth1_forest_and_tierB_precedence demoEdges 99 88 10
+  refine ⟨⟨h_t2b.1 ⟨by decide, by decide⟩, h_t2b.2.1 ⟨by decide, by decide⟩, h_t2b.2.2 250, by decide⟩,
+          h_t5b,
+          ⟨h_t5c.1, h_t5c.2.1, h_t5c.2.2.2⟩,
+          ⟨h_t6b.1, h_t6b.2.2⟩,
+          ⟨h_t12_step.1, h_t12_pend.1, h_t12_pend.2.1, h_t12_fb⟩,
+          ⟨h_t9b.1, h_t9b.2.1, h_t9b.2.2 (by decide) rfl⟩,
+          ⟨h_t11c.1 ⟨⟨rfl, rfl, ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, trivial⟩⟩, rfl, by intro h; cases h⟩,
+           h_t11c.2.mpr ⟨rfl, rfl, rfl⟩⟩,
+          ⟨h_t11d.1 (by decide), h_t11d.2⟩⟩
 
 end ConvMeshSpec

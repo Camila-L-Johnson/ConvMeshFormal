@@ -2,10 +2,11 @@
 ConvMeshSpec/FencingAndOCC.lean
 ===============================
 Module 1 of the zero-Mathlib Lean 4 v4.30.0 formalization for `conv-mesh`.
-Models hard-exclusive lockfile leases with bounded TTLs, monotonic fencing
-tokens, SHA-256 optimistic concurrency control (OCC), multi-step store
-reachability with derived interval mutual exclusion, and live-PID external
-release protection.
+Models hard-exclusive lockfile leases with bounded TTLs, shared multi-resource
+monotonic fencing sequences, SHA-256 optimistic concurrency control (OCC),
+in-transaction manifest OCC & fenced release/refresh, multi-step store
+reachability with derived interval mutual exclusion, and live-PID release
+protection.
 -/
 
 namespace ConvMeshSpec
@@ -32,7 +33,7 @@ structure CommitEvent where
   new_sha256 : Nat
   deriving DecidableEq, Repr
 
-/-- Store state for a single hard-exclusive manifest resource. -/
+/-- Store state for a single hard-exclusive manifest resource sharing `global_fence`. -/
 structure ManifestStoreState where
   global_fence : Nat
   clock_ns : Nat
@@ -57,6 +58,12 @@ def allObservedLeases (st : ManifestStoreState) : List ManifestLease :=
   | none => st.closed_leases
   | some l => l :: st.closed_leases
 
+/-- Highest fencing token ever granted to this manifest resource (0 before first grant). -/
+def resourceFence (st : ManifestStoreState) : Nat :=
+  match allObservedLeases st with
+  | [] => 0
+  | l :: _ => l.fencing_token
+
 /-- Strict chronological/fencing separation across a history of lease intervals. -/
 def LeaseHistoryOrdered : List ManifestLease → Prop
   | [] => True
@@ -64,7 +71,7 @@ def LeaseHistoryOrdered : List ManifestLease → Prop
     (∀ prev ∈ rest, prev.fencing_token < l.fencing_token ∧ prev.expires_ns ≤ l.acquired_ns) ∧
     LeaseHistoryOrdered rest
 
-/-- Fencing + SHA-256 OCC write admission predicate. -/
+/-- Fencing + SHA-256 OCC write admission predicate under shared multi-resource `global_fence`. -/
 def occWriteAdmitted
     (holder_cid holder_tok expected_sha : Nat)
     (st : ManifestStoreState) : Bool :=
@@ -73,21 +80,41 @@ def occWriteAdmitted
   | some l =>
     decide (l.owner_cid = holder_cid) &&
     decide (l.fencing_token = holder_tok) &&
-    decide (holder_tok = st.global_fence) &&
+    decide (l.fencing_token ≤ st.global_fence) &&
     decide (0 < holder_tok) &&
     decide (st.current_sha256 = expected_sha)
 
-/-- External release admission predicate guarding live foreign OS processes. -/
+/-- Release admission predicate enforcing owner-CID match and live-PID fencing protection. -/
 def externalReleaseAdmitted
-    (caller_cid owner_cid holder_pid : Nat)
-    (pid_alive force_live_pid : Bool)
+    (caller_cid owner_cid caller_pid holder_pid : Nat)
+    (pid_alive protect_same_pid force_live_pid : Bool)
     (presented_tok lease_tok : Nat) : Bool :=
-  if decide (caller_cid = owner_cid) then
-    true
-  else if decide (holder_pid = 0) || !pid_alive then
-    true
+  if decide (caller_cid ≠ owner_cid) then
+    false
   else
-    force_live_pid && decide (0 < presented_tok) && decide (presented_tok = lease_tok)
+    let pid_protected :=
+      decide (holder_pid ≠ 0) && pid_alive &&
+      (protect_same_pid || decide (caller_pid ≠ holder_pid))
+    if !pid_protected then
+      true
+    else
+      force_live_pid && decide (0 < presented_tok) && decide (presented_tok = lease_tok)
+
+/-- In-transaction SHA-256 OCC guard executed inside `BEGIN IMMEDIATE`. -/
+def claimManifestInTx (expected_sha tx_disk_sha : Nat) : Bool :=
+  decide (expected_sha = 0) || decide (expected_sha = tx_disk_sha)
+
+/-- Fenced manifest release predicate rejecting mismatched or stale positive tokens. -/
+def releaseManifestFenced
+    (caller_cid : Nat) (presented_tok : Option Nat) (l : ManifestLease) : Bool :=
+  decide (caller_cid = l.owner_cid) &&
+  match presented_tok with
+  | none => true
+  | some t => decide (t = 0) || decide (t = l.fencing_token)
+
+/-- Monotonic expiry refresh preserving at least the existing manifest lease deadline. -/
+def refreshManifestExpiry (l : ManifestLease) (new_exp : Nat) : ManifestLease :=
+  { l with expires_ns := max new_exp l.expires_ns }
 
 /-- Protocol actions on the hard-exclusive manifest store. -/
 inductive ManifestAction where
@@ -95,7 +122,9 @@ inductive ManifestAction where
   | reapAndGrant (owner_cid pid now_ns ttl_ns : Nat) (holder_pid_alive : Bool)
   | renewSameOwner (caller_cid now_ns new_exp_ns : Nat)
   | commitWrite (caller_cid tok expected_sha new_sha : Nat)
-  | releaseLease (caller_cid now_ns : Nat) (pid_alive force_live : Bool) (presented_tok : Nat)
+  | releaseLease (caller_cid caller_pid now_ns : Nat)
+      (pid_alive protect_same_pid force_live : Bool) (presented_tok : Nat)
+  | tickGlobalFence
   deriving DecidableEq, Repr
 
 /-- Small-step operational semantics of SQLite WAL `BEGIN IMMEDIATE` manifest transitions. -/
@@ -152,15 +181,20 @@ inductive ManifestStep : ManifestStoreState → ManifestAction → ManifestStore
               observed_sha256 := expected_sha
               new_sha256 := new_sha } :: st.commits }
   | release_lease (st : ManifestStoreState) (l : ManifestLease)
-      (cid now_ns : Nat) (pid_alive force_live : Bool) (presented_tok : Nat)
+      (cid caller_pid now_ns : Nat)
+      (pid_alive protect_same_pid force_live : Bool) (presented_tok : Nat)
       (h_held : st.active_lease = some l)
       (h_clk : st.clock_ns ≤ now_ns)
-      (h_ok : externalReleaseAdmitted cid l.owner_cid l.pid pid_alive force_live presented_tok l.fencing_token = true) :
-      ManifestStep st (.releaseLease cid now_ns pid_alive force_live presented_tok)
+      (h_ok : externalReleaseAdmitted cid l.owner_cid caller_pid l.pid
+        pid_alive protect_same_pid force_live presented_tok l.fencing_token = true) :
+      ManifestStep st (.releaseLease cid caller_pid now_ns pid_alive protect_same_pid force_live presented_tok)
         { st with
           clock_ns := now_ns
           active_lease := none
           closed_leases := { l with expires_ns := min l.expires_ns now_ns } :: st.closed_leases }
+  | tick_global_fence (st : ManifestStoreState) :
+      ManifestStep st .tickGlobalFence
+        { st with global_fence := st.global_fence + 1 }
 
 /-- Multi-step reachability over finite manifest store executions. -/
 inductive ManifestReachable : ManifestStoreState → ManifestStoreState → Prop where
@@ -173,7 +207,7 @@ inductive ManifestReachable : ManifestStoreState → ManifestStoreState → Prop
 /-- Store consistency invariant linking active leases, retired history, and commits to `global_fence` and `clock_ns`. -/
 def StoreFenceInv (st : ManifestStoreState) : Prop :=
   (∀ l, st.active_lease = some l →
-    0 < l.fencing_token ∧ l.fencing_token = st.global_fence ∧
+    0 < l.fencing_token ∧ l.fencing_token ≤ st.global_fence ∧
     l.acquired_ns < l.expires_ns ∧ l.acquired_ns ≤ st.clock_ns) ∧
   (∀ c ∈ st.closed_leases,
     0 < c.fencing_token ∧ c.fencing_token ≤ st.global_fence ∧ c.expires_ns ≤ st.clock_ns) ∧
@@ -187,6 +221,20 @@ private theorem storeFenceInv_init (sha0 : Nat) :
   · intro c h; simp [ManifestStoreState.init] at h
   · simp [ManifestStoreState.init, allObservedLeases, LeaseHistoryOrdered]
   · intro c h; simp [ManifestStoreState.init] at h
+
+private theorem resourceFence_le_global {st : ManifestStoreState}
+    (h_inv : StoreFenceInv st) :
+    resourceFence st ≤ st.global_fence := by
+  rcases h_inv with ⟨h_lease, h_closed, _, _⟩
+  unfold resourceFence allObservedLeases
+  cases h_al : st.active_lease with
+  | some l => exact (h_lease l h_al).2.1
+  | none =>
+    cases h_cl : st.closed_leases with
+    | nil => exact Nat.zero_le _
+    | cons c rest =>
+      have hc : c ∈ st.closed_leases := by rw [h_cl]; exact List.Mem.head rest
+      exact (h_closed c hc).2.1
 
 private theorem leaseHistoryOrdered_disjoint_active
     {ls : List ManifestLease}
@@ -222,15 +270,19 @@ private theorem leaseHistoryOrdered_disjoint_active
 
 private theorem storeFenceInv_step {s1 s2 : ManifestStoreState} {a : ManifestAction}
     (h_inv : StoreFenceInv s1) (h_step : ManifestStep s1 a s2) :
-    StoreFenceInv s2 ∧ s1.global_fence ≤ s2.global_fence ∧ s1.clock_ns ≤ s2.clock_ns := by
+    StoreFenceInv s2 ∧
+    s1.global_fence ≤ s2.global_fence ∧
+    resourceFence s1 ≤ resourceFence s2 ∧
+    s1.clock_ns ≤ s2.clock_ns := by
+  have h_rf_le : resourceFence s1 ≤ s1.global_fence := resourceFence_le_global h_inv
   rcases h_inv with ⟨h_lease, h_closed, h_ord, h_comm⟩
   cases h_step with
-  | grant_fresh cid pid now_ns ttl_ns h_free h_clk h_ttl =>
-    refine ⟨⟨?_, ?_, ?_, ?_⟩, by dsimp; omega, h_clk⟩
+  | grant_fresh _ _ now_ns ttl_ns h_free h_clk h_ttl =>
+    refine ⟨⟨?_, ?_, ?_, ?_⟩, by dsimp; omega, by show resourceFence s1 ≤ s1.global_fence + 1; omega, h_clk⟩
     · intro l hl
       simp only [Option.some.injEq] at hl
       subst hl
-      exact ⟨by dsimp; omega, rfl, by dsimp; omega, Nat.le_refl _⟩
+      exact ⟨by dsimp; omega, Nat.le_refl _, by dsimp; omega, Nat.le_refl _⟩
     · intro c hc
       have h_prev := h_closed c hc
       exact ⟨h_prev.1, by dsimp; omega, Nat.le_trans h_prev.2.2 h_clk⟩
@@ -243,16 +295,16 @@ private theorem storeFenceInv_step {s1 s2 : ManifestStoreState} {a : ManifestAct
     · intro c hc
       have h_prev := h_comm c hc
       exact ⟨h_prev.1, by dsimp; omega⟩
-  | reap_and_grant l0 cid pid now_ns ttl_ns alive h_held h_clk h_reap h_ttl =>
+  | reap_and_grant l0 _ _ now_ns ttl_ns _ h_held h_clk _ h_ttl =>
     have hl0 := h_lease l0 h_held
     unfold allObservedLeases at h_ord
     rw [h_held] at h_ord
     rcases h_ord with ⟨h_l0_prev, h_closed_ord⟩
-    refine ⟨⟨?_, ?_, ?_, ?_⟩, by dsimp; omega, h_clk⟩
+    refine ⟨⟨?_, ?_, ?_, ?_⟩, by dsimp; omega, by show resourceFence s1 ≤ s1.global_fence + 1; omega, h_clk⟩
     · intro l hl
       simp only [Option.some.injEq] at hl
       subst hl
-      exact ⟨by dsimp; omega, rfl, by dsimp; omega, Nat.le_refl _⟩
+      exact ⟨by dsimp; omega, Nat.le_refl _, by dsimp; omega, Nat.le_refl _⟩
     · intro c hc
       cases hc with
       | head =>
@@ -274,12 +326,17 @@ private theorem storeFenceInv_step {s1 s2 : ManifestStoreState} {a : ManifestAct
     · intro c hc
       have h_prev := h_comm c hc
       exact ⟨h_prev.1, by dsimp; omega⟩
-  | renew_same l0 cid now_ns new_exp h_held h_owner h_clk =>
+  | renew_same l0 _ now_ns new_exp h_held _ h_clk =>
     have hl0 := h_lease l0 h_held
     unfold allObservedLeases at h_ord
     rw [h_held] at h_ord
     rcases h_ord with ⟨h_l0_prev, h_closed_ord⟩
-    refine ⟨⟨?_, ?_, ?_, h_comm⟩, Nat.le_refl _, h_clk⟩
+    have h_rf_same : resourceFence s1 ≤
+        resourceFence { s1 with clock_ns := now_ns, active_lease := some { l0 with expires_ns := max new_exp l0.expires_ns } } := by
+      unfold resourceFence allObservedLeases
+      rw [h_held]
+      exact Nat.le_refl _
+    refine ⟨⟨?_, ?_, ?_, h_comm⟩, Nat.le_refl _, h_rf_same, h_clk⟩
     · intro l hl
       simp only [Option.some.injEq] at hl
       subst hl
@@ -289,8 +346,8 @@ private theorem storeFenceInv_step {s1 s2 : ManifestStoreState} {a : ManifestAct
       exact ⟨h_prev.1, h_prev.2.1, Nat.le_trans h_prev.2.2 h_clk⟩
     · unfold allObservedLeases
       exact ⟨h_l0_prev, h_closed_ord⟩
-  | commit_write cid tok exp_sha new_sha h_ok =>
-    refine ⟨⟨h_lease, h_closed, h_ord, ?_⟩, Nat.le_refl _, Nat.le_refl _⟩
+  | commit_write _ _ _ _ h_ok =>
+    refine ⟨⟨h_lease, h_closed, h_ord, ?_⟩, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
     intro c hc
     cases hc with
     | head =>
@@ -299,43 +356,60 @@ private theorem storeFenceInv_step {s1 s2 : ManifestStoreState} {a : ManifestAct
       | none => simp [h_al] at h_ok
       | some l =>
         simp [h_al] at h_ok
-        rcases h_ok with ⟨⟨⟨⟨_, _⟩, h_gf⟩, h_pos⟩, _⟩
+        rcases h_ok with ⟨⟨⟨⟨_, h_tok⟩, h_gf⟩, h_pos⟩, _⟩
         exact ⟨h_pos, by dsimp; omega⟩
     | tail _ h_in =>
       exact h_comm c h_in
-  | release_lease l0 cid now_ns alive force ptok h_held h_clk h_ok =>
+  | release_lease l0 _ _ now_ns _ _ _ _ h_held h_clk _ =>
     have hl0 := h_lease l0 h_held
     unfold allObservedLeases at h_ord
     rw [h_held] at h_ord
     rcases h_ord with ⟨h_l0_prev, h_closed_ord⟩
-    refine ⟨⟨?_, ?_, ?_, h_comm⟩, Nat.le_refl _, h_clk⟩
+    have h_rf_same : resourceFence s1 ≤
+        resourceFence { s1 with clock_ns := now_ns, active_lease := none, closed_leases := { l0 with expires_ns := min l0.expires_ns now_ns } :: s1.closed_leases } := by
+      unfold resourceFence allObservedLeases
+      rw [h_held]
+      exact Nat.le_refl _
+    refine ⟨⟨?_, ?_, ?_, h_comm⟩, Nat.le_refl _, h_rf_same, h_clk⟩
     · intro l hl; simp at hl
     · intro c hc
       cases hc with
       | head =>
-        exact ⟨hl0.1, by dsimp; omega, Nat.min_le_right l0.expires_ns now_ns⟩
+        exact ⟨hl0.1, hl0.2.1, Nat.min_le_right l0.expires_ns now_ns⟩
       | tail _ hc_tl =>
         have h_prev := h_closed c hc_tl
         exact ⟨h_prev.1, h_prev.2.1, Nat.le_trans h_prev.2.2 h_clk⟩
     · unfold allObservedLeases
       exact ⟨h_l0_prev, h_closed_ord⟩
+  | tick_global_fence =>
+    refine ⟨⟨?_, ?_, h_ord, ?_⟩, by dsimp; omega, Nat.le_refl _, Nat.le_refl _⟩
+    · intro l hl
+      have h_prev := h_lease l hl
+      exact ⟨h_prev.1, by dsimp; omega, h_prev.2.2.1, h_prev.2.2.2⟩
+    · intro c hc
+      have h_prev := h_closed c hc
+      exact ⟨h_prev.1, by dsimp; omega, h_prev.2.2⟩
+    · intro c hc
+      have h_prev := h_comm c hc
+      exact ⟨h_prev.1, by dsimp; omega⟩
 
 private theorem storeReachable_mono {s0 s : ManifestStoreState}
     (h_inv0 : StoreFenceInv s0) (h_reach : ManifestReachable s0 s) :
-    StoreFenceInv s ∧ s0.global_fence ≤ s.global_fence ∧ s0.clock_ns ≤ s.clock_ns := by
+    StoreFenceInv s ∧
+    s0.global_fence ≤ s.global_fence ∧
+    resourceFence s0 ≤ resourceFence s ∧
+    s0.clock_ns ≤ s.clock_ns := by
   induction h_reach with
-  | refl => exact ⟨h_inv0, Nat.le_refl _, Nat.le_refl _⟩
+  | refl => exact ⟨h_inv0, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
   | step _ h_step ih =>
     have hs := storeFenceInv_step ih.1 h_step
-    exact ⟨hs.1, Nat.le_trans ih.2.1 hs.2.1, Nat.le_trans ih.2.2 hs.2.2⟩
+    exact ⟨hs.1, Nat.le_trans ih.2.1 hs.2.1, Nat.le_trans ih.2.2.1 hs.2.2.1, Nat.le_trans ih.2.2.2 hs.2.2.2⟩
 
 /--
 Theorem 1: Hard-Exclusive Manifest Mutual Exclusion & Multi-Step Store Soundness.
 Derived directly from `ManifestReachable (ManifestStoreState.init sha0) st`
-with ZERO external non-overlap hypotheses:
-(1) Any two leases `l1, l2 ∈ allObservedLeases st` simultaneously active at
-    timestamp `t` are identical (`l1 = l2`, hence `l1.owner_cid = l2.owner_cid`).
-(2) `StoreFenceInv st` holds inductively along every finite execution.
+with zero external non-overlap hypotheses: any two observed leases active at
+timestamp `t` are identical (`l1 = l2`), and `StoreFenceInv st` holds inductively.
 -/
 theorem thm1_manifest_mutual_exclusion
     (sha0 t : Nat) (st : ManifestStoreState)
@@ -352,11 +426,9 @@ theorem thm1_manifest_mutual_exclusion
 
 /--
 Theorem 2: Monotonic Fencing Token Invalidation Across Arbitrary Reachable Traces.
-(1) Along any reachable trace `s0 ->* s ->* s'`, `global_fence` is monotonic
-    (`s0.global_fence ≤ s.global_fence ≤ s'.global_fence`).
-(2) Once `s.global_fence` advances strictly past `stale_tok`, every subsequent
-    reachable store state `s'` rejects `stale_tok` (`occWriteAdmitted = false`),
-    preventing delayed stale holders from committing writes forever.
+Along any reachable trace `s0 ->* s ->* s'` (including sibling `tickGlobalFence` steps),
+both `global_fence` and `resourceFence` advance monotonically, and once `resourceFence s`
+exceeds `stale_tok`, every subsequent state `s'` permanently rejects `stale_tok`.
 -/
 theorem thm2_fencing_token_monotonic_invalidation
     (s0 s s' : ManifestStoreState)
@@ -364,40 +436,95 @@ theorem thm2_fencing_token_monotonic_invalidation
     (h_inv0 : StoreFenceInv s0)
     (h_reach1 : ManifestReachable s0 s)
     (h_reach2 : ManifestReachable s s')
-    (h_stale : stale_tok < s.global_fence) :
+    (h_stale : stale_tok < resourceFence s) :
     s0.global_fence ≤ s.global_fence ∧
     s.global_fence ≤ s'.global_fence ∧
-    stale_tok < s'.global_fence ∧
+    resourceFence s0 ≤ resourceFence s ∧
+    resourceFence s ≤ resourceFence s' ∧
+    stale_tok < resourceFence s' ∧
     occWriteAdmitted holder_cid stale_tok expected_sha s' = false := by
   have hm1 := storeReachable_mono h_inv0 h_reach1
   have hm2 := storeReachable_mono hm1.1 h_reach2
-  have h_lt : stale_tok < s'.global_fence := Nat.lt_of_lt_of_le h_stale hm2.2.1
-  refine ⟨hm1.2.1, hm2.2.1, h_lt, ?_⟩
+  have h_lt : stale_tok < resourceFence s' := Nat.lt_of_lt_of_le h_stale hm2.2.2.1
+  refine ⟨hm1.2.1, hm2.2.1, hm1.2.2.1, hm2.2.2.1, h_lt, ?_⟩
   unfold occWriteAdmitted
   cases h_al : s'.active_lease with
   | none => rfl
   | some l =>
-    have h_ne : stale_tok ≠ s'.global_fence := by omega
-    have h_dec : decide (stale_tok = s'.global_fence) = false := decide_eq_false h_ne
+    have h_rf_eq : resourceFence s' = l.fencing_token := by
+      unfold resourceFence allObservedLeases
+      simp [h_al]
+    have h_ne : l.fencing_token ≠ stale_tok := by omega
+    have h_dec : decide (l.fencing_token = stale_tok) = false := decide_eq_false h_ne
     simp [h_dec]
 
 /--
-Theorem 3: Live-PID External Release Protection.
-For a foreign caller (`caller_cid != owner_cid`) targeting a live OS process
-(`holder_pid != 0` and `pid_alive = true`), `externalReleaseAdmitted` passes
-if and only if `force_live_pid = true`, `0 < presented_tok`, and
-`presented_tok = lease_tok` (blocking blind force kills and stale tokens).
+Theorem 2b: In-Transaction OCC Verification & Fenced Manifest Release/Refresh.
+Non-zero `expected_sha` mismatching `tx_disk_sha` fails `claimManifestInTx`,
+any stale positive token `0 < t < l.fencing_token` fails `releaseManifestFenced`,
+and `refreshManifestExpiry` never shortens `l.expires_ns`.
+-/
+theorem thm2b_in_tx_occ_and_fenced_manifest_release
+    (expected_sha tx_disk_sha caller_cid t : Nat)
+    (l : ManifestLease) :
+    (expected_sha ≠ 0 ∧ tx_disk_sha ≠ expected_sha →
+      claimManifestInTx expected_sha tx_disk_sha = false) ∧
+    (0 < t ∧ t < l.fencing_token →
+      releaseManifestFenced caller_cid (some t) l = false) ∧
+    (∀ new_exp : Nat, l.expires_ns ≤ (refreshManifestExpiry l new_exp).expires_ns) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro h_mm
+    rcases h_mm with ⟨h_nz, h_ne⟩
+    unfold claimManifestInTx
+    have h1 : decide (expected_sha = 0) = false := decide_eq_false h_nz
+    have h2 : decide (expected_sha = tx_disk_sha) = false :=
+      decide_eq_false (fun h => h_ne h.symm)
+    rw [h1, h2]
+    rfl
+  · intro h_stale
+    rcases h_stale with ⟨h_pos, h_lt⟩
+    unfold releaseManifestFenced
+    have h1 : decide (t = 0) = false := decide_eq_false (by omega)
+    have h2 : decide (t = l.fencing_token) = false := decide_eq_false (by omega)
+    simp [h1, h2]
+  · intro new_exp
+    exact Nat.le_max_right new_exp l.expires_ns
+
+/--
+Theorem 3: Owner-Match & Live-PID Release Protection.
+Any foreign caller (`caller_cid ≠ owner_cid`) is unconditionally denied (`false`),
+while same-owner releases targeting a protected live OS PID pass if and only if
+`force_live_pid = true`, `0 < presented_tok`, and `presented_tok = lease_tok`.
 -/
 theorem thm3_live_pid_release_protection
-    (caller_cid owner_cid holder_pid presented_tok lease_tok : Nat)
-    (force_live_pid : Bool)
-    (h_foreign : caller_cid ≠ owner_cid)
-    (h_pid_nz : holder_pid ≠ 0) :
-    externalReleaseAdmitted caller_cid owner_cid holder_pid true force_live_pid presented_tok lease_tok = true ↔
-      (force_live_pid = true ∧ 0 < presented_tok ∧ presented_tok = lease_tok) := by
-  unfold externalReleaseAdmitted
-  have h_c : decide (caller_cid = owner_cid) = false := decide_eq_false h_foreign
-  have h_p : decide (holder_pid = 0) = false := decide_eq_false h_pid_nz
-  simp [h_c, h_p, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
+    (caller_cid owner_cid caller_pid holder_pid presented_tok lease_tok : Nat)
+    (pid_alive protect_same_pid force_live_pid : Bool) :
+    (caller_cid ≠ owner_cid →
+      externalReleaseAdmitted caller_cid owner_cid caller_pid holder_pid
+        pid_alive protect_same_pid force_live_pid presented_tok lease_tok = false) ∧
+    (caller_cid = owner_cid →
+      holder_pid ≠ 0 →
+      (protect_same_pid = true ∨ caller_pid ≠ holder_pid) →
+      (externalReleaseAdmitted caller_cid owner_cid caller_pid holder_pid
+        true protect_same_pid force_live_pid presented_tok lease_tok = true ↔
+        (force_live_pid = true ∧ 0 < presented_tok ∧ presented_tok = lease_tok))) := by
+  constructor
+  · intro h_foreign
+    unfold externalReleaseAdmitted
+    have h_ne : decide (caller_cid ≠ owner_cid) = true := decide_eq_true h_foreign
+    simp [h_ne]
+  · intro h_own h_pid_nz h_prot
+    unfold externalReleaseAdmitted
+    have h_eq : decide (caller_cid ≠ owner_cid) = false :=
+      decide_eq_false (fun h => h h_own)
+    have h_p : decide (holder_pid ≠ 0) = true := decide_eq_true h_pid_nz
+    have h_guard : (protect_same_pid || decide (caller_pid ≠ holder_pid)) = true := by
+      rcases h_prot with h_ps | h_diff
+      · rw [h_ps]; rfl
+      · have hd : decide (caller_pid ≠ holder_pid) = true := decide_eq_true h_diff
+        rw [hd, Bool.or_true]
+    dsimp only
+    rw [h_eq, h_p, h_guard]
+    simp [Bool.and_eq_true, decide_eq_true_eq, and_assoc]
 
 end ConvMeshSpec

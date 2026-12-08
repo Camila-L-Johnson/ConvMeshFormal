@@ -18,8 +18,9 @@ import hashlib
 import html
 import json
 import re
+import tomllib
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 CANONICAL_APACHE2_SHA256 = "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
 
@@ -27,6 +28,7 @@ DOMAIN_MODULES = [
     "FencingAndOCC.lean",
     "HierarchicalSlotsAndHealth.lean",
     "MergeQueueAndDelegation.lean",
+    "NatsRefinement.lean",
     "MailboxCacheAndTrust.lean",
     "Witnesses.lean",
 ]
@@ -210,7 +212,7 @@ def check_table_rosetta_rows(tex_clean: str, module_loc: Dict[str, int], domain_
     return errs
 
 
-def check_parity(root: Path) -> Dict[str, Any]:
+def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[str, Any]:
     errors: List[str] = []
     lean_dir = root / "lean4" / "ConvMeshSpec"
     tex_path = root / "paper" / "main.tex"
@@ -225,8 +227,8 @@ def check_parity(root: Path) -> Dict[str, Any]:
         errors.append("Missing lean4/ConvMeshSpec.lean")
     else:
         barrel_txt = barrel_p.read_text(encoding="utf-8")
-        if "v1.1.1" not in barrel_txt or "v1.1.0" in barrel_txt:
-            errors.append("lean4/ConvMeshSpec.lean version banner must be v1.1.1")
+        if "v1.2.0" not in barrel_txt or "v1.1.1" in barrel_txt or "v1.1.0" in barrel_txt:
+            errors.append("lean4/ConvMeshSpec.lean version banner must be v1.2.0")
     # 1. Lean 4 audited declarations, exact LOC, and forbidden escape-hatch scan
     audited, ax_errs = parse_audited_decls(lean_dir / "AxiomCheck.lean")
     errors.extend(ax_errs)
@@ -297,16 +299,26 @@ def check_parity(root: Path) -> Dict[str, Any]:
         if m_ap and m_ap.group(1).strip() != "arXiv":
             errors.append(f"BibTeX @misc entry '{ekey}' archiveprefix must be 'arXiv', got {m_ap.group(1)!r}")
 
-    # 5. Committed benchmark & full 12-audit Z3 report parity
+    # 5. Committed benchmark & full 19-audit Z3 report parity
     bench = json.loads(bench_path.read_text(encoding="utf-8"))
     z3_rep = json.loads(z3_path.read_text(encoding="utf-8"))
     if not bench.get("ok"):
         errors.append("bench_report.json ok != true")
     if not z3_rep.get("ok"):
         errors.append("z3_crosscheck_report.json ok != true")
+    if not z3_rep.get("all_passed"):
+        errors.append("z3_crosscheck_report.json all_passed != true")
+    if not z3_rep.get("all_non_vacuous"):
+        errors.append("z3_crosscheck_report.json all_non_vacuous != true")
+    if int(z3_rep.get("k_step_bmc_depth", 0)) < 4:
+        errors.append(
+            f"Expected Z3 k_step_bmc_depth >= 4, found {z3_rep.get('k_step_bmc_depth')}"
+        )
     z3_audits = z3_rep.get("audits", [])
-    if int(z3_rep.get("audit_count", 0)) != 12 or len(z3_audits) != 12:
-        errors.append(f"Expected 12 Z3 audits, found {len(z3_audits)}")
+    if int(z3_rep.get("audit_count", 0)) != 19 or len(z3_audits) != 19:
+        errors.append(f"Expected 19 Z3 audits, found {len(z3_audits)}")
+    if int(z3_rep.get("query_count", 0)) != 57:
+        errors.append(f"Expected 57 Z3 queries, found {z3_rep.get('query_count')}")
     z3_covered_thms: Set[str] = set()
     for rec in z3_audits:
         if (
@@ -326,21 +338,34 @@ def check_parity(root: Path) -> Dict[str, Any]:
     a2 = bench["axis2_concurrency_scaling"]
     a3 = bench["axis3_kv_cache_preservation"]
     a4 = bench["axis4_fault_containment"]
-    for needle in (
+    ro = a1.get("profile_a_ro_ms", a1["profile_a_s_o_ms"])
+    rw = a1.get("profile_a_rw_occ_ms")
+    max_row = a2["scaling"][-1]
+    mq = a2["worktree_merge_queue"]
+    bench_needles = [
         f"n={a1['spawn_trials']}",
-        f"{a1['profile_a_s_o_ms']['p50']:.3f}",
-        f"{a1['profile_a_s_o_ms']['p95']:.3f}",
-        f"{a1['profile_a_s_o_ms']['p99']:.3f}",
+        f"{ro['p50']:.3f}",
+        f"{ro['p95']:.3f}",
+        f"{ro['p99']:.3f}",
         f"{a1['default_python_ms']['p50']:.3f}",
         f"{a1['inproc_pretool_ms']['p50']:.3f}",
         f"{a2['total_unguarded_lost_updates']}",
-        f"{a2['scaling'][-1]['occ_wall_ms']:,.3f}",
+        f"{max_row['occ_wall_ms']:,.3f}",
         f"{a2['stale_pid_fencing_recovery']['reap_ms']:.3f}",
-        f"{a2['worktree_merge_queue']['mean_merge_ms']:,.3f}",
+        f"{mq['mean_merge_ms']:,.3f}",
         f"{a3['conv_mesh']['prefix_preserved_turns_pct']:.1f}",
         f"{a3['context_byte_reduction_pct']:.2f}",
         f"{a4['blocked_while_tainted']}/{a4['subsequent_workers_tested']}",
-    ):
+    ]
+    if isinstance(rw, dict):
+        bench_needles.append(f"{rw['p50']:.3f}")
+    if isinstance(max_row.get("cold_init_occ_wall_ms"), dict):
+        bench_needles.append(f"{max_row['cold_init_occ_wall_ms']['median']:,.3f}")
+    if "total_expected_merges" in mq:
+        bench_needles.append(f"{mq['merged_ok']}/{mq['total_expected_merges']}")
+    if "control_blocked_while_tainted" in a4:
+        bench_needles.append(f"{a4['control_blocked_while_tainted']}/{a4['subsequent_workers_tested']}")
+    for needle in bench_needles:
         if needle not in tex_clean:
             errors.append(f"Benchmark value '{needle}' missing from main.tex")
 
@@ -355,7 +380,7 @@ def check_parity(root: Path) -> Dict[str, Any]:
         if f"figures/{fname}" not in tex_clean:
             errors.append(f"Figure not included in main.tex: figures/{fname}")
 
-    # 7. Static HTML5 + SVG proof blueprint presence & 14-node coverage
+    # 7. Static HTML5 + SVG proof blueprint presence & 23-node coverage
     bp_html = bp_dir / "index.html"
     bp_svg = bp_dir / "dependency_graph.svg"
     if not bp_html.is_file() or not bp_svg.is_file():
@@ -392,26 +417,28 @@ def check_parity(root: Path) -> Dict[str, Any]:
                 errors.append(f"SVG pill text overflow ({est_w:.1f}px > {pill_w - 12.0:.1f}px): {lbl}")
 
     # 8. Cross-document metadata parity (README.md, PROOF_WALKTHROUGH.md, CITATION.cff, LICENSE, SECURITY.md, .zenodo.json)
+    expected_ver = "1.2.0"
     doc_expect = {
         "README.md": [
-            "v1.1.1",
+            f"v{expected_ver}",
             f"{domain_loc:,}",
             f"{combined_loc:,}",
             f"{axiom_loc}",
             f"{source_thms}",
-            "12/12",
-            "7/7",
+            "19/19",
+            "9/9",
             "test_conv_mesh_formal_parity.py",
         ],
         "PROOF_WALKTHROUGH.md": [
-            "v1.1.1",
+            f"v{expected_ver}",
             f"{domain_loc:,}",
             f"{combined_loc:,}",
             f"{axiom_loc}",
-            "12/12",
+            "19/19",
+            "9/9",
             *[f"{module_loc[m]}" for m in DOMAIN_MODULES],
         ],
-        "CITATION.cff": ['version: "1.1.1"', f"{domain_loc:,}", f"{combined_loc:,}", "12 dual-query Z3"],
+        "CITATION.cff": [f'version: "{expected_ver}"', f"{domain_loc:,}", f"{combined_loc:,}", "19 dual-query Z3"],
     }
     for doc_name, needles in doc_expect.items():
         dp = root / doc_name
@@ -444,8 +471,36 @@ def check_parity(root: Path) -> Dict[str, Any]:
         errors.append("Missing required root file: .zenodo.json")
     else:
         zen = json.loads(zen_p.read_text(encoding="utf-8"))
-        if zen.get("license") != "Apache-2.0" or zen.get("version") != "1.1.1":
-            errors.append(".zenodo.json must specify license Apache-2.0 and version 1.1.1")
+        if zen.get("license") != "Apache-2.0" or zen.get("version") != expected_ver:
+            errors.append(f".zenodo.json must specify license Apache-2.0 and version {expected_ver}")
+
+    conv_mesh_checked = False
+    if conv_mesh_root is not None:
+        cm_root = Path(conv_mesh_root).expanduser().resolve()
+        if not cm_root.is_dir():
+            errors.append(f"--conv-mesh-root directory not found: {cm_root}")
+        else:
+            conv_mesh_checked = True
+            pp_p = cm_root / "pyproject.toml"
+            init_p = cm_root / "src" / "conv_mesh" / "__init__.py"
+            pj_p = cm_root / "plugin_bundle" / "plugin.json"
+            bench_py = cm_root / "benchmarks" / "run_benchmarks.py"
+            if not pp_p.is_file():
+                errors.append("Cross-repo miss: ConvMesh pyproject.toml not found")
+            else:
+                pp_ver = str((tomllib.loads(pp_p.read_text(encoding="utf-8")).get("project") or {}).get("version") or "")
+                if pp_ver != expected_ver:
+                    errors.append(f"Cross-repo version mismatch in ConvMesh pyproject.toml: {pp_ver!r} != {expected_ver!r}")
+            if not init_p.is_file() or f'__version__ = "{expected_ver}"' not in init_p.read_text(encoding="utf-8"):
+                errors.append(f"Cross-repo version mismatch in ConvMesh __init__.py (expected {expected_ver})")
+            if not pj_p.is_file():
+                errors.append("Cross-repo miss: ConvMesh plugin_bundle/plugin.json not found")
+            else:
+                pj_ver = str(json.loads(pj_p.read_text(encoding="utf-8")).get("version") or "")
+                if pj_ver != expected_ver:
+                    errors.append(f"Cross-repo version mismatch in ConvMesh plugin.json: {pj_ver!r} != {expected_ver!r}")
+            if not bench_py.is_file():
+                errors.append("Cross-repo miss: ConvMesh benchmarks/run_benchmarks.py not found")
 
     # 9. Universal LF + ASCII + OPSEC + quarantine check across all release text files
     text_exts = {".tex", ".bib", ".lean", ".py", ".md", ".cff", ".json", ".yml", ".yaml", ".txt", ".html", ".svg"}
@@ -486,6 +541,7 @@ def check_parity(root: Path) -> Dict[str, Any]:
         "cited_entries": len(cited_keys),
         "figures_verified": figs_ok,
         "blueprint_verified": bp_html.is_file() and bp_svg.is_file(),
+        "conv_mesh_cross_repo_verified": conv_mesh_checked,
         "errors": errors,
     }
 
@@ -493,8 +549,14 @@ def check_parity(root: Path) -> Dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify ConvMeshSpec (conv-mesh) artifact parity.")
     parser.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
+    parser.add_argument(
+        "--conv-mesh-root",
+        default="",
+        help="Optional path to companion ConvMesh package root for cross-repo version and harness parity.",
+    )
     ns = parser.parse_args()
-    res = check_parity(Path(ns.root).resolve())
+    cm_arg = Path(ns.conv_mesh_root).resolve() if ns.conv_mesh_root else None
+    res = check_parity(Path(ns.root).resolve(), conv_mesh_root=cm_arg)
     print(json.dumps(res, indent=2, allow_nan=False))
     return 0 if res["ok"] else 1
 
