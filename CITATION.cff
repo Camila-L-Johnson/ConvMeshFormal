@@ -30,7 +30,7 @@ references:
     repository-code: "https://github.com/Camila-L-Johnson/ConvMesh"
   - type: software
     title: "SelfBoundingACICBF: Self-Bounding Adaptive Conformal Control Barrier Functions"
-    version: "1.0.0"
+    version: "1.0.1"
     repository-code: "https://github.com/Camila-L-Johnson/SelfBoundingACICBF"
 abstract: >-
   Companion paper and zero-Mathlib Lean 4 v4.30.0 formalization (ConvMeshSpec)

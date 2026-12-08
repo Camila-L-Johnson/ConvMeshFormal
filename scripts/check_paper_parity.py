@@ -365,9 +365,17 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
         bench_needles.append(f"{mq['merged_ok']}/{mq['total_expected_merges']}")
     if "control_blocked_while_tainted" in a4:
         bench_needles.append(f"{a4['control_blocked_while_tainted']}/{a4['subsequent_workers_tested']}")
+    if isinstance(a3.get("naive_gossip"), dict) and "total_injected_bytes" in a3["naive_gossip"]:
+        bench_needles.append(f"{int(a3['naive_gossip']['total_injected_bytes']):,}")
     for needle in bench_needles:
         if needle not in tex_clean:
             errors.append(f"Benchmark value '{needle}' missing from main.tex")
+    for stale_tok in ("sub-50", "48.687", "54.643"):
+        if stale_tok in tex_clean:
+            errors.append(f"Stale v1.1.1 metric token '{stale_tok}' found in main.tex")
+    tex_first5 = "\n".join(tex_raw.splitlines()[:5])
+    if r"\pdfoutput=1" not in tex_first5:
+        errors.append("paper/main.tex missing \\pdfoutput=1 within first 5 lines for arXiv AutoTeX")
 
     # 6. Figures presence + LaTeX inclusion
     figs_ok: List[str] = []
@@ -501,6 +509,13 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
                     errors.append(f"Cross-repo version mismatch in ConvMesh plugin.json: {pj_ver!r} != {expected_ver!r}")
             if not bench_py.is_file():
                 errors.append("Cross-repo miss: ConvMesh benchmarks/run_benchmarks.py not found")
+            for doc_rel in ("docs/WORKSPACE_OPTIMIZATION_GUIDE.md", "docs/METRICS_REFERENCE.md"):
+                doc_p = cm_root / doc_rel
+                if doc_p.is_file():
+                    doc_txt = doc_p.read_text(encoding="utf-8")
+                    for stale_tok in ("48.687", "54.643"):
+                        if stale_tok in doc_txt:
+                            errors.append(f"Stale v1.1.1 metric '{stale_tok}' in ConvMesh {doc_rel}")
 
     # 9. Universal LF + ASCII + OPSEC + quarantine check across all release text files
     text_exts = {".tex", ".bib", ".lean", ".py", ".md", ".cff", ".json", ".yml", ".yaml", ".txt", ".html", ".svg"}
