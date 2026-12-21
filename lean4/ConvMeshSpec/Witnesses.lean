@@ -1,13 +1,18 @@
 /-
 ConvMeshSpec/Witnesses.lean
 ===========================
-Module 6 of the zero-Mathlib Lean 4 v4.30.0 formalization for `conv-mesh`.
-Constructive compositional witnesses anchoring all 20 domain theorems across
+Module 8 of 8 of the zero-Mathlib Lean 4 v4.30.0 formalization for `conv-mesh`.
+Constructive compositional witnesses anchoring all 35 domain theorems across
 multi-step reachable traces: the 4-axis benchmark regime (`N=32`, `T=20`,
 `U=1`, `k=8`, `W=4`), live-PID protection, lineage delegation, two-tier trust
-pinning, zero-code AST scrubbing, batch eviction, multi-child taint-set clear,
-drain-waiter liveness, NATS multi-key CAS refinement, mailbox claim serialization,
-bundle triage integrity, and depth-1 forest validation.
+pinning, zero-code AST scrubbing, delimited-release `selfAuditPrivacy`, batch
+eviction, multi-child taint-set clear, drain-waiter liveness, NATS multi-key
+CAS refinement, finite-writer CAS bounds, mailbox claim serialization, prompt
+LCP and tail bounds, bundle triage integrity, depth-1 forest validation,
+bounded clock-skew mutual exclusion, heartbeat TTL quantization, arbitrary-forest
+non-angelic drain liveness, write-ahead pending-taint reconciliation, the
+multi-resource coupled 4-subsystem product automaton, and the verified executable
+trace-conformance monitor.
 -/
 
 import ConvMeshSpec.FencingAndOCC
@@ -15,6 +20,8 @@ import ConvMeshSpec.HierarchicalSlotsAndHealth
 import ConvMeshSpec.MergeQueueAndDelegation
 import ConvMeshSpec.NatsRefinement
 import ConvMeshSpec.MailboxCacheAndTrust
+import ConvMeshSpec.CoupledProductAutomaton
+import ConvMeshSpec.TraceMonitor
 
 namespace ConvMeshSpec
 
@@ -359,5 +366,294 @@ theorem witness_a1_a7_hardened_protocol_regime :
           ⟨h_t11c.1 ⟨⟨rfl, rfl, ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, trivial⟩⟩, rfl, by intro h; cases h⟩,
            h_t11c.2.mpr ⟨rfl, rfl, rfl⟩⟩,
           ⟨h_t11d.1 (by decide), h_t11d.2⟩⟩
+
+private def demoForestStart : DrainForestState :=
+  { clock_ns := 5_000, r_cas := 2, parent := .shared_parent, parent_direct_taint := false,
+    children := [.held 4_000, .pending_taint 1, .clean_free] }
+
+private def demoCasStart : CasReconcileState :=
+  { r_cas := 2, pending_queue := [10, 20], conflicts_on_head := 1,
+    parent := .shared_parent, materialized_count := 0 }
+
+private def demoProdInit : ProductState :=
+  { delta_clk := 500, r_cas := 2, t_phys := 10_000, global_fence := 0, current_sha := 100,
+    manifests := [], retired_leases := [], merge_queue_owner := none,
+    tip := 0, commits := [], parent := .clean_free, parent_direct_taint := false,
+    children := [.clean_free, .clean_free] }
+
+private def demoProdLease : ActiveManifestLease :=
+  { owner_cid := 1, tok := 1, acquired_ns := 10_000, expires_ns := 20_000, file_sha := 100 }
+
+private def demoProdLeaseRes1 : ActiveManifestLease :=
+  { owner_cid := 2, tok := 2, acquired_ns := 10_000, expires_ns := 20_000, file_sha := 100 }
+
+private def demoProdMq : MergeQueueLease :=
+  { owner_cid := 1, fencing_token := 3, acquired_ns := 10_000, expires_ns := 20_000 }
+
+private def demoProdReady : ProductState :=
+  { delta_clk := 500, r_cas := 2, t_phys := 10_500, global_fence := 3, current_sha := 100,
+    manifests := [(1, demoProdLeaseRes1), (0, demoProdLease)], retired_leases := [],
+    merge_queue_owner := some demoProdMq, tip := 0, commits := [],
+    parent := .clean_free, parent_direct_taint := false,
+    children := [.clean_free, .clean_free] }
+
+private def demoProdTainted : ProductState :=
+  { delta_clk := 500, r_cas := 2, t_phys := 25_000, global_fence := 4, current_sha := 100,
+    manifests := [(1, demoProdLeaseRes1), (0, demoProdLease)], retired_leases := [],
+    merge_queue_owner := some demoProdMq, tip := 0, commits := [],
+    parent := .shared_parent, parent_direct_taint := false,
+    children := [.pending_taint 2, .clean_free] }
+
+private theorem demoProdInit_inv : ProductSafeInv demoProdInit := by
+  refine ⟨by decide, trivial, ?_, ?_, ?_, ?_, trivial, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro _ h; cases h
+  · intro _ h; cases h
+  · intro _ h; cases h
+  · intro _ h; cases h
+  · intro h; cases h
+  · constructor <;> (intro h; cases h)
+  · intro _ hm; simp [demoProdInit] at hm
+  · intro _ hm; simp [demoProdInit] at hm
+  · intro _; decide
+  · intro _; decide
+  · intro _
+    refine ⟨?_, rfl⟩
+    intro c hc; simp [demoProdInit] at hc; exact hc
+
+private def demoProdSt1 : ProductState :=
+  { demoProdInit with global_fence := 1, manifests := [(0, demoProdLease)] }
+
+private def demoProdSt2 : ProductState :=
+  { demoProdSt1 with global_fence := 2, manifests := [(1, demoProdLeaseRes1), (0, demoProdLease)] }
+
+private def demoProdSt3 : ProductState :=
+  { demoProdSt2 with global_fence := 3, merge_queue_owner := some demoProdMq }
+
+private theorem demoProd_reach_ready : ProductStar demoProdInit demoProdReady := by
+  have s1 : ProductStep demoProdInit demoProdSt1 :=
+    ProductStep.claim_manifest demoProdInit 0 1 10_000 10_000 rfl ⟨by decide, by decide⟩ (by decide)
+  have s2 : ProductStep demoProdSt1 demoProdSt2 :=
+    ProductStep.claim_manifest demoProdSt1 1 2 10_000 10_000 rfl ⟨by decide, by decide⟩ (by decide)
+  have s3 : ProductStep demoProdSt2 demoProdSt3 :=
+    ProductStep.acquire_merge_queue demoProdSt2 1 10_000 10_000 rfl ⟨by decide, by decide⟩ (by decide)
+  have s4 : ProductStep demoProdSt3 demoProdReady :=
+    ProductStep.advance_phys_clock demoProdSt3 500
+  exact ProductStar.step s1 (ProductStar.step s2 (ProductStar.step s3 (ProductStar.step s4 (ProductStar.refl _))))
+
+private def demoProdT1 : ProductState :=
+  { demoProdReady with
+    global_fence := 4, parent := .shared_parent,
+    children := [.held 20_500, .clean_free] }
+
+private def demoProdT2 : ProductState :=
+  { demoProdT1 with t_phys := 25_000 }
+
+private theorem demoProd_reach_tainted : ProductStar demoProdReady demoProdTainted := by
+  have s1 : ProductStep demoProdReady demoProdT1 :=
+    ProductStep.claim_child demoProdReady 0 10_500 10_000 (Or.inl rfl) rfl rfl ⟨by decide, by decide⟩ (by decide)
+  have s2 : ProductStep demoProdT1 demoProdT2 :=
+    ProductStep.advance_phys_clock demoProdT1 14_500
+  have s3 : ProductStep demoProdT2 demoProdTainted :=
+    ProductStep.reap_child_stage_pending demoProdT2 0 20_500 25_000 (by decide) rfl ⟨by decide, by decide⟩ (by decide)
+  exact ProductStar.step s1 (ProductStar.step s2 (ProductStar.step s3 (ProductStar.refl _)))
+
+private theorem demoForest_inv : ForestSafeInv demoForestStart := by
+  refine ⟨(fun h => by cases h), (fun h => by cases h), ?_, (fun _ => by decide), (fun _ => by decide)⟩
+  intro rem hm; simp [demoForestStart] at hm; dsimp [demoForestStart]; omega
+
+private theorem demoCas_inv : CasSafeInv demoCasStart :=
+  ⟨fun _ => by decide, fun _ => by decide, fun h => by simp [demoCasStart] at h⟩
+
+private def demoWa1 : MultiKeyNatsState :=
+  { MultiKeyNatsState.init with parent_state := .held, fencing_token := 1 }
+
+private def demoWa2 : MultiKeyNatsState :=
+  { demoWa1 with holders := [1], fencing_token := 2 }
+
+private def demoWaStaged : MultiKeyNatsState :=
+  { demoWa2 with pending_taints := [1] }
+
+private theorem demoWa_reach_staged :
+    WriteAheadNatsReachable benchHealthCfg MultiKeyNatsState.init demoWaStaged := by
+  have s1 : WriteAheadNatsStep benchHealthCfg MultiKeyNatsState.init .reserveParentHeld demoWa1 :=
+    WriteAheadNatsStep.reserve_parent_held MultiKeyNatsState.init rfl
+  have s2 : WriteAheadNatsStep benchHealthCfg demoWa1 (.insertChildHolder 1) demoWa2 :=
+    WriteAheadNatsStep.insert_child_holder demoWa1 1 rfl (by simp [demoWa1, MultiKeyNatsState.init])
+  have s3 : WriteAheadNatsStep benchHealthCfg demoWa2 (.stagePendingTaint 1 benchLeakSample) demoWaStaged :=
+    WriteAheadNatsStep.stage_pending_taint demoWa2 1 benchLeakSample
+      (by simp [demoWa2]) (by decide) (by decide) (by simp [demoWa2, demoWa1, MultiKeyNatsState.init])
+  exact ⟨3, WriteAheadNatsSteps.succ s1 (WriteAheadNatsSteps.succ s2
+    (WriteAheadNatsSteps.succ s3 (WriteAheadNatsSteps.zero _)))⟩
+
+/--
+Witness 4: Coupled Clock-Skew, Forest Drain Liveness, Write-Ahead NATS & 4-Subsystem Product Witness
+(`thm2c`, `thm2d`, `thm6c`, `thm6d`, `thm12b`, `thm12c`, `thm13a`--`thm13d`).
+Constructively instantiates all 10 coupled, skew-bounded, non-angelic liveness, and
+write-ahead single-key refinement theorems on concrete multi-step reachable traces.
+-/
+theorem witness_coupled_skew_liveness_and_writeahead :
+    (10_000 < safeStopThreshold 20_000 500 ∧
+     quantizeTtlNs 5 2 = some 2 ∧
+     quantizeTtlNs 1 2 = none) ∧
+    ((∃ k ≤ drainRank demoForestStart, ∃ st_end : DrainForestState,
+        FairDrainRun k demoForestStart st_end ∧
+        ForestSafeInv st_end ∧
+        st_end.parent = .exclusive_drain) ∧
+     (∀ st', HungChildPeerStar 0 demoForestStart st' → st'.parent ≠ .exclusive_drain)) ∧
+    ((WriteAheadInv demoWaStaged ∧
+      (absMultiKey demoWaStaged).parent_state = .taintedRecovery ∧
+      drainAdmittedWA demoWaStaged = false ∧
+      clearParentAdmittedStrict benchHealthCfg demoWaStaged benchCleanSample = false ∧
+      (∃ m st', m ≤ 4 ∧ WriteAheadNatsSteps benchHealthCfg m demoWaStaged st' ∧
+        st'.pending_taints = [] ∧ st'.parent_state = .taintedRecovery)) ∧
+     (∃ k ≤ reconcileRank demoCasStart, ∃ st_end : CasReconcileState,
+        FairCasRun k demoCasStart st_end ∧
+        st_end.pending_queue = [] ∧
+        st_end.parent = .tainted_recovery)) ∧
+    (ProductSafeInv demoProdReady ∧
+     (∃ st' : ProductState, ProductStep demoProdReady st' ∧ ProductSafeInv st' ∧ st'.tip = 1) ∧
+     (∀ st', ProductStep demoProdTainted st' → st'.parent ≠ .exclusive_drain ∧ st'.tip = 0) ∧
+     (∃ su su' : ProductState, ProductSafeInv su ∧ UncoupledMergeCommitStep su su' ∧ ¬ ProductSafeInv su')) := by
+  have h2c := thm2c_clock_skew_safe_mutual_exclusion 10_000 10_000 500 (by decide) (by decide)
+  have h2d := thm2d_heartbeat_liveness_and_ttl_ns_quantization 10_000 10_000 2_000 500 500 4_000
+    (by decide) (by decide)
+  have h6c := thm6c_nonangelic_forest_drain_liveness demoForestStart demoForest_inv (by
+    intro exp hm; simp [demoForestStart] at hm; subst hm; decide)
+  have h6d := thm6d_hung_child_impossibility demoForestStart 0 demoForest_inv
+  have h12b := thm12b_writeahead_pending_taint_and_parent_clear_barrier
+    benchHealthCfg demoWaStaged benchCleanSample true true true demoWa_reach_staged
+  have h12c := thm12c_bounded_cas_reconciliation_ranking_and_livelock demoCasStart demoCas_inv
+  have h13a := thm13a_coupled_four_subsystem_safety_invariance demoProdInit_inv demoProd_reach_ready
+  have h_nct_ready : NoChildTaintedOrPending demoProdReady.children := by
+    rintro (ht | ⟨_, hp⟩)
+    · simp [demoProdReady] at ht
+    · simp [demoProdReady] at hp
+  have h_all_ss_ready : ∀ rid2 l2, (rid2, l2) ∈ demoProdReady.manifests → l2.owner_cid = 1 →
+      10_500 < safeStopThreshold l2.expires_ns demoProdReady.delta_clk := by
+    intro rid2 l2 hm hown
+    simp [demoProdReady] at hm
+    rcases hm with ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · simp [demoProdLeaseRes1] at hown
+    · unfold safeStopThreshold; decide
+  have h13b := thm13b_simultaneous_expiry_merge_skew_exclusion
+    demoProdReady demoProdMq 0 demoProdLease 1 1 0 101 10_500 11_000
+    h13a rfl rfl rfl rfl (by decide) rfl rfl (by decide) rfl
+    ⟨by decide, by decide⟩ ⟨by decide, by decide⟩
+    (by unfold safeStopThreshold; decide) h_all_ss_ready (by decide) (by decide) rfl h_nct_ready
+  have h13c := thm13c_cross_subsystem_taint_blocks_merge_and_drain h13a demoProd_reach_tainted
+  rcases h13b.2 with ⟨st_cm, hst_cm, hinv_cm, htip_cm, _⟩
+  have h13d := thm13d_uncoupled_and_skew_violation_cex 10_000 10_000 500 (by decide)
+    demoProdReady st_cm hst_cm
+  rcases h12b.2.2.1 with ⟨m_wa, st_wa, hm_wa, hsteps_wa, _, hp_wa, hpar_wa⟩
+  have hwa_blk := h12b.2.1 (Or.inl (by decide))
+  rcases h12c.2.2.2.1 with ⟨k_cas, hk_cas, st_cas, hrun_cas, _, hnil_cas, hpar_cas⟩
+  rcases h13d.2.1 with ⟨su, su', hinv_u, _, _, _, hustep, _, hnotinv_u⟩
+  have htaint_bar := h13c.2.2.2 (Or.inl (Or.inr ⟨2, by simp [demoProdTainted]⟩))
+  refine ⟨⟨(h2c.1 (by decide)).1, h2d.2.2.1 2 5 2 (by decide) (by decide) (by decide) (by decide),
+           h2d.2.2.2.1 1 2 (by decide) (by decide)⟩,
+          ⟨h6c.2.2.2, h6d.1 ⟨4_000, rfl⟩⟩,
+          ⟨⟨h12b.1, hwa_blk.1, hwa_blk.2.1, hwa_blk.2.2.2,
+            ⟨m_wa, st_wa, hm_wa, hsteps_wa, hp_wa, hpar_wa (by decide)⟩⟩,
+           ⟨k_cas, hk_cas, st_cas, hrun_cas, hnil_cas, hpar_cas (by decide)⟩⟩,
+          ⟨h13a, ⟨st_cm, hst_cm, hinv_cm, htip_cm⟩,
+           fun st' hs => ⟨htaint_bar.1 st' hs, htaint_bar.2 st' hs⟩,
+           ⟨su, su', hinv_u, hustep, hnotinv_u⟩⟩⟩
+
+private def demoFiniteWriterStart : FiniteWriterCasState :=
+  { remaining_writers := 3, pending_queue := [10, 20], conflicts_seen := 0,
+    parent := .shared_parent, materialized_count := 0 }
+
+private theorem demoFiniteWriter_inv : FiniteWriterInv 3 demoFiniteWriterStart :=
+  ⟨by decide, fun _ => by decide, fun h => by simp [demoFiniteWriterStart] at h⟩
+
+private def demoPromptState : PromptState :=
+  { system_prefix := [1, 2, 3, 4], turns := [[10, 11], [12, 13]] }
+
+private def demoBannerFlags : List Bool :=
+  List.replicate 10 false ++ [true] ++ List.replicate 9 false
+
+private def demoAskBatches : List (List Nat) :=
+  [[], [101], [101], [102, 101], []]
+
+private def demoMonitorTrace : List (ProductAction × ProductState) :=
+  [ (.claimManifest 0 1 10_000 10_000, demoProdSt1),
+    (.claimManifest 1 2 10_000 10_000, demoProdSt2),
+    (.acquireMergeQueue 1 10_000 10_000, demoProdSt3),
+    (.advancePhysClock 500, demoProdReady) ]
+
+/--
+Witness 5: Compositional v1.3.0 Verification Bridge, Trace Monitor, Finite-Writer, LCP & Self-Audit Witness
+(`thm13e`, `thm14`, `thm12d`, `thm10b`, `thm11e`).
+Constructively instantiates write-ahead NATS simulation into `ProductState`, verified executable
+trace-conformance monitoring (`checkProductTrace = true` on a 4-step multi-resource trace and
+rejection on a guard-violating step), constructive finite-writer progress (`r_cas := 3`),
+prompt-state LCP prefix preservation & unread-once tail byte bounds, and delimited-release
+outline factorization with `selfAuditPrivacy` soundness and leak rejection.
+-/
+theorem witness_v130_monitor_and_bridge :
+    (ProductStar (absWriteAheadToProduct 500 2 demoWa2) (absWriteAheadToProduct 500 2 demoWaStaged) ∧
+     ProductSafeInv (absWriteAheadToProduct 500 2 demoWaStaged) ∧
+     (∀ st', ProductStep (absWriteAheadToProduct 500 2 demoWaStaged) st' →
+       st'.parent ≠ .exclusive_drain ∧ st'.tip = 0)) ∧
+    (checkProductInv demoProdInit = true ∧
+     checkProductTrace benchHealthCfg demoProdInit demoMonitorTrace = true ∧
+     ProductTraceValid benchHealthCfg demoProdInit demoMonitorTrace ∧
+     (∀ p ∈ demoMonitorTrace, ProductSafeInv p.2) ∧
+     checkProductStep benchHealthCfg demoProdTainted
+       (.coupledMergeCommit 0 1 1 0 101 10_500) demoProdTainted = false) ∧
+    ((∃ k ≤ 5, ∃ st_end : FiniteWriterCasState,
+        FiniteWriterCasRun k demoFiniteWriterStart st_end ∧
+        st_end.pending_queue = [] ∧
+        st_end.conflicts_seen ≤ 3 ∧
+        st_end.parent = .tainted_recovery) ∧
+     CasSafeInv (finiteWriterToCas 3 demoFiniteWriterStart)) ∧
+    (longestCommonPrefixLen demoPromptState.flatten (appendTurnTail demoPromptState [20, 21] []).flatten =
+       demoPromptState.flatten.length ∧
+     prefixInvalidations false demoBannerFlags ≤ 2 ∧
+     prefixInvalidations false demoBannerFlags < demoBannerFlags.length ∧
+     totalAppendOnlyTailBytes 128 [] demoAskBatches ≤ 3 * 2 * 128) ∧
+    (scrubFileStrict demoAstSecret = renderOutline (extractOutline demoAstSecret) ∧
+     selfAuditPrivacy (secretTokensOf demoBundleSecret) (scrubBundleStrict demoBundleSecret) = true ∧
+     selfAuditPrivacy (secretTokensOf demoBundleSecret)
+       { ast_trace := scrubFileStrict demoAstSecret, scrubbed_exc_name := "acct_alpha" } = false) := by
+  have h_wa2_inv : WriteAheadInv demoWa2 :=
+    ⟨(fun h => by cases h), (fun h => by cases h), (fun h => by simp [demoWa2, demoWa1, MultiKeyNatsState.init] at h)⟩
+  have h_wa_step : WriteAheadNatsStep benchHealthCfg demoWa2 (.stagePendingTaint 1 benchLeakSample) demoWaStaged :=
+    WriteAheadNatsStep.stage_pending_taint demoWa2 1 benchLeakSample
+      (by simp [demoWa2]) (by decide) (by decide) (by simp [demoWa2, demoWa1, MultiKeyNatsState.init])
+  have h13e_sim := (thm13e_writeahead_nats_refines_coupled_product benchHealthCfg 500 2
+    demoWa2 demoWaStaged (.stagePendingTaint 1 benchLeakSample) h_wa2_inv).2.1 h_wa_step
+  have h_wa_staged_inv : WriteAheadInv demoWaStaged :=
+    ⟨(fun h => by cases h), (fun h => by cases h), (fun h => by simp [demoWaStaged, demoWa2, demoWa1, MultiKeyNatsState.init] at h)⟩
+  have h13e_blk := (thm13e_writeahead_nats_refines_coupled_product benchHealthCfg 500 2
+    demoWaStaged demoWaStaged (.stagePendingTaint 1 benchLeakSample) h_wa_staged_inv).2.2
+    (Or.inl (by decide))
+  have h14 := thm14_trace_monitor_sound_and_complete benchHealthCfg demoProdInit demoMonitorTrace
+  have h_inv0_b : checkProductInv demoProdInit = true := by decide
+  have h_tr_b : checkProductTrace benchHealthCfg demoProdInit demoMonitorTrace = true := by decide
+  have h_all_safe := (h14.2.2.2 h_inv0_b h_tr_b).1
+  have h12d := thm12d_finite_writer_cas_bound 3 demoFiniteWriterStart demoFiniteWriter_inv
+  rcases h12d.2.2.2.1 with ⟨k_fw, hk_fw, st_fw, hrun_fw, _, hnil_fw, hcf_fw, hpar_fw⟩
+  have h10b := thm10b_prefix_cache_and_tail_bound demoPromptState [20, 21] [99]
+    demoBannerFlags [101, 102] demoAskBatches 128 128
+    (by intro b hb x hx; simp [demoAskBatches] at hb; rcases hb with rfl | rfl | rfl | rfl <;> simp at hx <;> rcases hx with rfl | rfl <;> simp)
+    (by decide)
+  have h11e := thm11e_delimited_release_and_self_audit_sound
+    demoAstSecret demoAstSecret demoAstPublic (secretTokensOf demoBundleSecret)
+    { ast_trace := scrubFileStrict demoAstSecret, scrubbed_exc_name := "acct_alpha" }
+    demoBundleSecret
+  have h_sa_ok : selfAuditPrivacy (secretTokensOf demoBundleSecret) (scrubBundleStrict demoBundleSecret) = true := by
+    exact (h11e.2.2.2.1 rfl (by
+      intro tok htok
+      simp [secretTokensOf, demoBundleSecret, demoAstSecret] at htok
+      rcases htok with rfl | rfl | rfl | rfl <;> decide)).1
+  have h_sa_rej : selfAuditPrivacy (secretTokensOf demoBundleSecret)
+      { ast_trace := scrubFileStrict demoAstSecret, scrubbed_exc_name := "acct_alpha" } = false :=
+    h11e.2.2.2.2 "acct_alpha" (by simp [secretTokensOf, demoBundleSecret, demoAstSecret]) (by decide) rfl
+  refine ⟨⟨h13e_sim.1, h13e_sim.2, h13e_blk⟩,
+          ⟨h_inv0_b, h_tr_b, h14.2.2.1.mp h_tr_b, fun p hp => (h_all_safe p hp).1, by decide⟩,
+          ⟨⟨k_fw, hk_fw, st_fw, hrun_fw, hnil_fw, hcf_fw, hpar_fw (by decide)⟩, h12d.2.2.2.2⟩,
+          ⟨h10b.1, by simpa [demoBannerFlags] using h10b.2.1, h10b.2.2.1 (by decide), h10b.2.2.2.2.2⟩,
+          ⟨h11e.1, h_sa_ok, h_sa_rej⟩⟩
 
 end ConvMeshSpec

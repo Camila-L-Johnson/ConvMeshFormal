@@ -32,15 +32,17 @@ jobs:
           "$RUNNER_TEMP/elan-extract/elan-init" -y --default-toolchain leanprover/lean4:v4.30.0
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      - name: Build ConvMeshSpec and verify AxiomCheck (-DwarningAsError=true)
+      - name: Build ConvMeshSpec, trace_monitor, and verify AxiomCheck (-DwarningAsError=true)
         working-directory: lean4
         shell: bash
         run: |
           set -euo pipefail
           lake build
+          lake build trace_monitor
+          test -x .lake/build/bin/trace_monitor
           OUT=$(lake env lean -DwarningAsError=true ConvMeshSpec/AxiomCheck.lean)
           echo "$OUT"
-          echo "$OUT" | grep -Fq "AXIOM AUDIT PASSED: 23/23 primary declarations + 533 elaborated ConvMeshSpec .thmInfo constants + 693 .defnInfo constants + 41 .recInfo constants verified strictly within [propext, Classical.choice, Quot.sound]."
+          echo "$OUT" | grep -Fq "AXIOM AUDIT PASSED: 40/40 primary declarations + 1270 elaborated ConvMeshSpec .thmInfo constants + 1316 .defnInfo constants + 81 .recInfo constants verified strictly within [propext, Classical.choice, Quot.sound]."
 
       - name: Run 9-vector hostile axiom negative injection and mutation-kill suite
         run: python3 scripts/run_axiom_negative_tests.py
@@ -60,7 +62,7 @@ jobs:
       - name: Install hash-locked CI verification dependencies
         run: python -m pip install --no-cache-dir --require-hashes -r requirements-ci.txt
 
-      - name: Run 19-audit Z3 SMT cross-checks (normal and -O) and assert zero diff
+      - name: Run 29-audit Z3 SMT cross-checks (normal and -O) and assert zero diff
         shell: bash
         run: |
           set -euo pipefail

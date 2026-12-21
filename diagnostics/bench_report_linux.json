@@ -1,0 +1,502 @@
+{
+  "ok": true,
+  "mode": "full",
+  "python_version": "3.12.3",
+  "platform": "Linux x86_64",
+  "cpu_count": 6,
+  "total_duration_sec": 108.311,
+  "axis1_hook_startup": {
+    "axis": "hook_startup_latency",
+    "spawn_trials": 200,
+    "warmup_trials_discarded": 10,
+    "interleaved": true,
+    "flags": [
+      "-I",
+      "-S",
+      "-O"
+    ],
+    "inproc_trials": 200,
+    "profile_a_ro_ms": {
+      "n": 200,
+      "mean": 103.542,
+      "median": 101.846,
+      "iqr": 10.515,
+      "p25": 96.988,
+      "p50": 101.846,
+      "p75": 107.502,
+      "p95": 120.096,
+      "p99": 130.966,
+      "ci95_low": 100.116,
+      "ci95_high": 103.169
+    },
+    "profile_a_s_o_ms": {
+      "n": 200,
+      "mean": 103.542,
+      "median": 101.846,
+      "iqr": 10.515,
+      "p25": 96.988,
+      "p50": 101.846,
+      "p75": 107.502,
+      "p95": 120.096,
+      "p99": 130.966,
+      "ci95_low": 100.116,
+      "ci95_high": 103.169
+    },
+    "profile_a_rw_occ_ms": {
+      "n": 200,
+      "mean": 189.067,
+      "median": 184.627,
+      "iqr": 20.022,
+      "p25": 176.306,
+      "p50": 184.627,
+      "p75": 196.328,
+      "p95": 229.83,
+      "p99": 251.295,
+      "ci95_low": 181.828,
+      "ci95_high": 187.147
+    },
+    "default_python_ms": {
+      "n": 200,
+      "mean": 29.226,
+      "median": 28.346,
+      "iqr": 3.481,
+      "p25": 26.971,
+      "p50": 28.346,
+      "p75": 30.452,
+      "p95": 35.6,
+      "p99": 41.862,
+      "ci95_low": 27.934,
+      "ci95_high": 28.887
+    },
+    "inproc_pretool_ms": {
+      "n": 200,
+      "mean": 0.16,
+      "median": 0.146,
+      "iqr": 0.042,
+      "p25": 0.136,
+      "p50": 0.146,
+      "p75": 0.178,
+      "p95": 0.223,
+      "p99": 0.245,
+      "ci95_low": 0.142,
+      "ci95_high": 0.154
+    },
+    "startup_reduction_pct": -259.3
+  },
+  "axis2_concurrency_scaling": {
+    "axis": "concurrency_scaling",
+    "execution_model": "multiprocessing_spawn",
+    "occ_waves_per_n": 10,
+    "unguarded_baseline_disclosure": "Spawned processes perform unguarded read-sleep(2ms)-write without file locks or OCC.",
+    "scaling": [
+      {
+        "workers": 2,
+        "waves": 10,
+        "occ_granted": 10,
+        "occ_rejected": 10,
+        "occ_split_brain_events": 0,
+        "occ_wall_ms": 19.541,
+        "prewarmed_occ_wall_ms": {
+          "n": 10,
+          "mean": 20.512,
+          "median": 19.541,
+          "iqr": 2.091,
+          "p25": 18.413,
+          "p50": 19.541,
+          "p75": 20.504,
+          "p95": 27.245,
+          "p99": 31.484,
+          "ci95_low": 18.213,
+          "ci95_high": 20.565
+        },
+        "cold_init_occ_wall_ms": {
+          "n": 10,
+          "mean": 29.959,
+          "median": 28.518,
+          "iqr": 13.867,
+          "p25": 22.658,
+          "p50": 28.518,
+          "p75": 36.526,
+          "p95": 41.202,
+          "p99": 42.501,
+          "ci95_low": 22.575,
+          "ci95_high": 37.66
+        },
+        "unguarded_lost_updates": 10,
+        "drain_child_violations": 0
+      },
+      {
+        "workers": 4,
+        "waves": 10,
+        "occ_granted": 10,
+        "occ_rejected": 30,
+        "occ_split_brain_events": 0,
+        "occ_wall_ms": 33.532,
+        "prewarmed_occ_wall_ms": {
+          "n": 10,
+          "mean": 32.304,
+          "median": 33.532,
+          "iqr": 1.032,
+          "p25": 32.795,
+          "p50": 33.532,
+          "p75": 33.827,
+          "p95": 33.954,
+          "p99": 33.988,
+          "ci95_low": 32.731,
+          "ci95_high": 33.888
+        },
+        "cold_init_occ_wall_ms": {
+          "n": 10,
+          "mean": 40.416,
+          "median": 39.776,
+          "iqr": 1.994,
+          "p25": 38.293,
+          "p50": 39.776,
+          "p75": 40.286,
+          "p95": 47.829,
+          "p99": 50.143,
+          "ci95_low": 38.109,
+          "ci95_high": 42.064
+        },
+        "unguarded_lost_updates": 30,
+        "drain_child_violations": 0
+      },
+      {
+        "workers": 8,
+        "waves": 10,
+        "occ_granted": 10,
+        "occ_rejected": 70,
+        "occ_split_brain_events": 0,
+        "occ_wall_ms": 48.862,
+        "prewarmed_occ_wall_ms": {
+          "n": 10,
+          "mean": 54.259,
+          "median": 48.862,
+          "iqr": 18.083,
+          "p25": 45.608,
+          "p50": 48.862,
+          "p75": 63.691,
+          "p95": 83.644,
+          "p99": 93.576,
+          "ci95_low": 43.916,
+          "ci95_high": 67.493
+        },
+        "cold_init_occ_wall_ms": {
+          "n": 10,
+          "mean": 50.576,
+          "median": 46.371,
+          "iqr": 14.847,
+          "p25": 42.988,
+          "p50": 46.371,
+          "p75": 57.834,
+          "p95": 66.867,
+          "p99": 71.102,
+          "ci95_low": 42.295,
+          "ci95_high": 58.819
+        },
+        "unguarded_lost_updates": 70,
+        "drain_child_violations": 0
+      },
+      {
+        "workers": 16,
+        "waves": 10,
+        "occ_granted": 10,
+        "occ_rejected": 150,
+        "occ_split_brain_events": 0,
+        "occ_wall_ms": 61.445,
+        "prewarmed_occ_wall_ms": {
+          "n": 10,
+          "mean": 67.591,
+          "median": 61.445,
+          "iqr": 17.896,
+          "p25": 59.04,
+          "p50": 61.445,
+          "p75": 76.936,
+          "p95": 88.739,
+          "p99": 96.022,
+          "ci95_low": 58.642,
+          "ci95_high": 77.128
+        },
+        "cold_init_occ_wall_ms": {
+          "n": 10,
+          "mean": 73.951,
+          "median": 74.06,
+          "iqr": 2.6,
+          "p25": 72.045,
+          "p50": 74.06,
+          "p75": 74.645,
+          "p95": 79.919,
+          "p99": 82.073,
+          "ci95_low": 71.646,
+          "ci95_high": 75.543
+        },
+        "unguarded_lost_updates": 150,
+        "drain_child_violations": 0
+      },
+      {
+        "workers": 32,
+        "waves": 10,
+        "occ_granted": 10,
+        "occ_rejected": 310,
+        "occ_split_brain_events": 0,
+        "occ_wall_ms": 122.084,
+        "prewarmed_occ_wall_ms": {
+          "n": 10,
+          "mean": 153.106,
+          "median": 122.084,
+          "iqr": 33.75,
+          "p25": 110.391,
+          "p50": 122.084,
+          "p75": 144.141,
+          "p95": 319.107,
+          "p99": 426.314,
+          "ci95_low": 109.785,
+          "ci95_high": 148.625
+        },
+        "cold_init_occ_wall_ms": {
+          "n": 10,
+          "mean": 152.613,
+          "median": 134.327,
+          "iqr": 22.642,
+          "p25": 132.715,
+          "p50": 134.327,
+          "p75": 155.357,
+          "p95": 229.833,
+          "p99": 252.187,
+          "ci95_low": 127.569,
+          "ci95_high": 161.6
+        },
+        "unguarded_lost_updates": 310,
+        "drain_child_violations": 0
+      }
+    ],
+    "total_split_brain_events": 0,
+    "total_drain_violations": 0,
+    "total_unguarded_lost_updates": 570,
+    "stale_pid_fencing_recovery": {
+      "recovered": true,
+      "fencing_token_monotonic": true,
+      "reap_ms": 0.898,
+      "reap_n": 20,
+      "reap_median_ms": 0.898,
+      "reap_iqr_ms": 0.198,
+      "reap_ci95_ms": [
+        0.775,
+        0.954
+      ],
+      "reap_p95_ms": 1.004,
+      "reap_p99_ms": 1.15,
+      "fencing_token_monotonic_all": true,
+      "reap_summary": {
+        "n": 20,
+        "mean": 0.873,
+        "median": 0.898,
+        "iqr": 0.198,
+        "p25": 0.77,
+        "p50": 0.898,
+        "p75": 0.967,
+        "p95": 1.004,
+        "p99": 1.15,
+        "ci95_low": 0.775,
+        "ci95_high": 0.954
+      }
+    },
+    "worktree_merge_queue": {
+      "waves": 3,
+      "parallel_worktrees": 4,
+      "merged_ok": 12,
+      "total_expected_merges": 12,
+      "commits_preserved": 12,
+      "total_wall_ms": 816.825,
+      "mean_merge_ms": 426.443,
+      "total_wall_ms_summary": {
+        "n": 3,
+        "mean": 813.411,
+        "median": 816.825,
+        "iqr": 6.659,
+        "p25": 810.936,
+        "p50": 816.825,
+        "p75": 817.594,
+        "p95": 818.209,
+        "p99": 818.332,
+        "ci95_low": 805.046,
+        "ci95_high": 818.363
+      },
+      "merge_ms_summary": {
+        "n": 12,
+        "mean": 426.443,
+        "median": 425.435,
+        "iqr": 384.031,
+        "p25": 232.989,
+        "p50": 425.435,
+        "p75": 617.02,
+        "p95": 816.937,
+        "p99": 817.55,
+        "ci95_low": 170.608,
+        "ci95_high": 679.504
+      }
+    }
+  },
+  "axis3_kv_cache_preservation": {
+    "axis": "kv_cache_preservation",
+    "accounting_scope": "turn_level_zero_mutation_hook_bytes",
+    "turns": 20,
+    "conv_mesh": {
+      "mutated_turns": 1,
+      "mailbox_delivered_once": true,
+      "prefix_preserved_turns_pct": 95.0,
+      "injected_chars": 128,
+      "est_injected_tokens": 32.0
+    },
+    "naive_hook_gossip": {
+      "executed_live_snapshot": true,
+      "mutated_turns": 20,
+      "prefix_preserved_turns_pct": 0.0,
+      "injected_chars": 3890,
+      "est_injected_tokens": 972.5
+    },
+    "context_byte_reduction_pct": 96.71,
+    "parametric_sweep": [
+      {
+        "u_over_t": 0.05,
+        "g_bytes": 256,
+        "b_bytes": 128,
+        "turn_prefix_preserved_pct": 95.0,
+        "hook_byte_reduction_pct": 97.5
+      },
+      {
+        "u_over_t": 0.05,
+        "g_bytes": 512,
+        "b_bytes": 128,
+        "turn_prefix_preserved_pct": 95.0,
+        "hook_byte_reduction_pct": 98.75
+      },
+      {
+        "u_over_t": 0.05,
+        "g_bytes": 1024,
+        "b_bytes": 128,
+        "turn_prefix_preserved_pct": 95.0,
+        "hook_byte_reduction_pct": 99.38
+      },
+      {
+        "u_over_t": 0.1,
+        "g_bytes": 256,
+        "b_bytes": 128,
+        "turn_prefix_preserved_pct": 90.0,
+        "hook_byte_reduction_pct": 95.0
+      },
+      {
+        "u_over_t": 0.1,
+        "g_bytes": 512,
+        "b_bytes": 128,
+        "turn_prefix_preserved_pct": 90.0,
+        "hook_byte_reduction_pct": 97.5
+      },
+      {
+        "u_over_t": 0.1,
+        "g_bytes": 1024,
+        "b_bytes": 128,
+        "turn_prefix_preserved_pct": 90.0,
+        "hook_byte_reduction_pct": 98.75
+      },
+      {
+        "u_over_t": 0.25,
+        "g_bytes": 256,
+        "b_bytes": 128,
+        "turn_prefix_preserved_pct": 75.0,
+        "hook_byte_reduction_pct": 87.5
+      },
+      {
+        "u_over_t": 0.25,
+        "g_bytes": 512,
+        "b_bytes": 128,
+        "turn_prefix_preserved_pct": 75.0,
+        "hook_byte_reduction_pct": 93.75
+      },
+      {
+        "u_over_t": 0.25,
+        "g_bytes": 1024,
+        "b_bytes": 128,
+        "turn_prefix_preserved_pct": 75.0,
+        "hook_byte_reduction_pct": 96.88
+      }
+    ]
+  },
+  "axis4_fault_containment": {
+    "axis": "hardware_fault_containment",
+    "evaluation_kind": "deterministic_fault_injection_containment",
+    "tainted_state_entered": true,
+    "subsequent_workers_tested": 8,
+    "blocked_while_tainted": 8,
+    "containment_pct": 100.0,
+    "control_blocked_while_tainted": 0,
+    "unguarded_containment_pct": 0.0,
+    "premature_clear_rejected": true,
+    "recovered_after_clean_check": true
+  },
+  "axis2e_nats_jetstream": {
+    "axis": "nats_jetstream_live",
+    "nats_url": "nats://127.0.0.1:14222",
+    "slot_claim_release_n": 50,
+    "slot_claim_release_median_ms": 8.288,
+    "slot_claim_release_iqr_ms": 0.573,
+    "slot_claim_release_p95_ms": 8.777,
+    "slot_claim_release_p99_ms": 9.037,
+    "slot_claim_release_summary": {
+      "n": 50,
+      "mean": 8.133,
+      "median": 8.288,
+      "iqr": 0.573,
+      "p25": 7.859,
+      "p50": 8.288,
+      "p75": 8.432,
+      "p95": 8.777,
+      "p99": 9.037,
+      "ci95_low": 8.137,
+      "ci95_high": 8.357
+    },
+    "writeahead_taint_reconcile_n": 20,
+    "parent_clear_rejected_while_child_tainted": 20,
+    "parent_clear_rejected_all": true,
+    "writeahead_recovered_all": true,
+    "writeahead_taint_reconcile_median_ms": 48.259,
+    "writeahead_taint_reconcile_iqr_ms": 2.622,
+    "writeahead_taint_reconcile_p95_ms": 54.792,
+    "writeahead_taint_reconcile_summary": {
+      "n": 20,
+      "mean": 49.39,
+      "median": 48.259,
+      "iqr": 2.622,
+      "p25": 47.647,
+      "p50": 48.259,
+      "p75": 50.269,
+      "p95": 54.792,
+      "p99": 56.306,
+      "ci95_low": 47.715,
+      "ci95_high": 50.135
+    },
+    "occ_concurrent_waves": 10,
+    "occ_workers_per_wave": 4,
+    "occ_winners_total": 10,
+    "occ_exact_one_winner_per_wave": true,
+    "occ_split_brain_events": 0,
+    "occ_wave_median_ms": 8.316,
+    "occ_wave_iqr_ms": 0.456,
+    "occ_wave_p95_ms": 9.1,
+    "occ_wave_summary": {
+      "n": 10,
+      "mean": 8.356,
+      "median": 8.316,
+      "iqr": 0.456,
+      "p25": 8.124,
+      "p50": 8.316,
+      "p75": 8.58,
+      "p95": 9.1,
+      "p99": 9.263,
+      "ci95_low": 8.054,
+      "ci95_high": 8.653
+    }
+  },
+  "live_trace_steps": 31,
+  "markdown_table": "| Benchmark Axis | Metric | conv-mesh (Measured) | Baseline / Unguarded |\n| :--- | :--- | :--- | :--- |\n| 1. Hook Startup | PreToolUse RO / RW OCC median (`-I -S -O`, n=200) | RO 101.846 ms (IQR 10.515, 95% CI [100.116, 103.169]); RW 184.627 ms; in-proc 0.146 ms | 28.346 ms default Python (-259.3% reduction) |\n| 2a. Multiprocess OCC (N=32, 10 waves) | Split-brain / Prewarmed vs Cold | 0 split-brain; prewarmed 122.084 ms (IQR 33.75) / cold 134.327 ms | 570 lost updates across spawned unguarded waves |\n| 2b. Drain & Worktrees (`wait+merge`) | Drain violations / Parallel merges | 0 violations; 12/12 merges (426.443 ms avg, 3 wave(s)); stale PID reaped in 0.898 ms | Uncoordinated shared tree / stale lockfile |\n| 3. KV-Cache Hygiene | Turn-level zero-mutation (20 turns) | 95.0% preserved (128 chars; 1 unread-once ask) | 0.0% preserved (3890 chars executed; 96.71% reduction) |\n| 4. Fault Containment | Deterministic fault-injection containment | 8/8 blocked (100.0%); clean recovery=True | 0/8 blocked (0.0% executed control) |\n| 2e. Live NATS JetStream | KV slot (n=50) / Taint (n=20) / OCC (10x4) | Slot 8.288 ms; Taint 48.259 ms (parent clear rejected 20/20); OCC 8.316 ms (0 split-brain) | Offline SQLite single-node |"
+}

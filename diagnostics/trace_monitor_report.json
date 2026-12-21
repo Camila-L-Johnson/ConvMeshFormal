@@ -1,0 +1,43 @@
+{
+  "ok": true,
+  "all_passed": true,
+  "binary": "ConvMeshSpec/TraceMonitor.lean (Lean 4 v4.30.0 zero-Mathlib)",
+  "windows_live_trace": {
+    "ok": true,
+    "checked_steps": 31,
+    "all_states_safe": true,
+    "failed_step": null,
+    "exit_code": 0,
+    "elapsed_ms": 25.528
+  },
+  "linux_nats_live_trace": {
+    "ok": true,
+    "checked_steps": 31,
+    "all_states_safe": true,
+    "failed_step": null,
+    "exit_code": 0,
+    "elapsed_ms": 20.956
+  },
+  "negative_tamper_checks": [
+    {
+      "name": "coupled_merge_commit_taint_guard",
+      "ok": false,
+      "checked_steps": 9,
+      "all_states_safe": false,
+      "failed_step": 9,
+      "reason": "STEP_GUARD_VIOLATION",
+      "exit_code": 1,
+      "elapsed_ms": 21.787
+    },
+    {
+      "name": "coupled_merge_commit_safestop_threshold",
+      "ok": false,
+      "checked_steps": 7,
+      "all_states_safe": false,
+      "failed_step": 7,
+      "reason": "STEP_GUARD_VIOLATION",
+      "exit_code": 1,
+      "elapsed_ms": 20.989
+    }
+  ]
+}

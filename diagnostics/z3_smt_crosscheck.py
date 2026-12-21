@@ -2,17 +2,19 @@
 """
 diagnostics/z3_smt_crosscheck.py
 ================================
-Deterministic 19-audit theorem-level tri-query Z3 SMT cross-check and
+Deterministic 29-audit theorem-level tri-query Z3 SMT cross-check and
 k=4 Bounded Model Checking (BMC) suite mirroring every domain theorem
-(thm1..thm12) across all 5 formal specification modules of Lean 4
-`ConvMeshSpec`:
-  - Module 1 (`FencingAndOCC`): Audits 01--03, 17 (Theorems 1, 2, 2b, 3)
-  - Module 2 (`HierarchicalSlotsAndHealth`): Audits 04--06, 13--15
-    (Theorems 4, 5, 5b, 5c, 6, 6b)
+(thm1..thm14) across all 7 domain proof modules of Lean 4 `ConvMeshSpec`:
+  - Module 1 (`FencingAndOCC`): Audits 01--03, 17, 20 (Theorems 1, 2, 2b, 2c, 2d, 3)
+  - Module 2 (`HierarchicalSlotsAndHealth`): Audits 04--06, 13--15, 21--22
+    (Theorems 4, 5, 5b, 5c, 6, 6b, 6c, 6d)
   - Module 3 (`MergeQueueAndDelegation`): Audits 07--08 (Theorems 7, 8)
-  - Module 4 (`NatsRefinement`): Audit 16 (Theorem 12)
-  - Module 5 (`MailboxCacheAndTrust`): Audits 09--12, 18--19
-    (Theorems 9, 9b, 10, 11a, 11b, 11c, 11d)
+  - Module 4 (`NatsRefinement`): Audits 16, 23--24, 27 (Theorems 12, 12b, 12c, 12d)
+  - Module 5 (`MailboxCacheAndTrust`): Audits 09--12, 18--19, 28
+    (Theorems 9, 9b, 10, 10b, 11a, 11b, 11c, 11d, 11e)
+  - Module 6 (`CoupledProductAutomaton`): Audits 25--26
+    (Theorems 13a, 13b, 13c, 13d, 13e)
+  - Module 7 (`TraceMonitor`): Audit 29 (Theorem 14)
 
 Every audit executes three genuine Z3 solver queries with bounded timeout
 (15,000 ms) and deterministic seeds (`random_seed=42`, `smt.random_seed=42`):
@@ -2227,6 +2229,1504 @@ def audit_19_thm11cd_bundle_ni_triage_forest() -> Dict[str, Any]:
     }
 
 
+def audit_20_thm2cd_clock_skew_and_ttl_ns_quantization() -> Dict[str, Any]:
+    """Mirror Theorems 2c and 2d: bounded clock-skew mutual exclusion, heartbeat liveness, and TTL quantization."""
+    acq_a, ttl_ns, delta_clk = z3.Ints("a20_acq a20_ttl a20_delta")
+    t_phys, clk_a, clk_b = z3.Ints("a20_tp a20_ca a20_cb")
+    p_hb, l_rpc, min_ttl_ns, q_ns = z3.Ints("a20_phb a20_lrpc a20_minttl a20_qns")
+    k_val, ttl_num, denom = z3.Ints("a20_k a20_num a20_den")
+    sub_num, sub_den = z3.Ints("a20_snum a20_sden")
+
+    def within_skew(tp: z3.ArithRef, clk: z3.ArithRef, d: z3.ArithRef) -> z3.BoolRef:
+        return z3.And(tp <= clk + d, clk <= tp + d)
+
+    def quantize_ttl_valid(num: z3.ArithRef, den: z3.ArithRef) -> z3.BoolRef:
+        return (num / den) >= 1
+
+    def quantize_ttl_val(num: z3.ArithRef, den: z3.ArithRef) -> z3.ArithRef:
+        return num / den
+
+    expires_ns = acq_a + ttl_ns
+    safe_stop_a = expires_ns - 2 * delta_clk
+    domain_ok = z3.And(
+        acq_a >= 0, ttl_ns >= 1, delta_clk >= 1,
+        t_phys >= 0, clk_a >= 0, clk_b >= 0,
+        p_hb >= 0, l_rpc >= 0, min_ttl_ns >= 0, q_ns >= 0,
+        k_val >= 1, denom >= 1, ttl_num >= 0,
+        sub_num >= 1, sub_den >= 2, sub_num < sub_den,
+    )
+
+    s_safe = _new_solver()
+    s_safe.add(
+        domain_ok,
+        z3.Or(
+            # 1) Thm 2c safe-stop mutual exclusion
+            z3.And(
+                2 * delta_clk < ttl_ns,
+                within_skew(t_phys, clk_a, delta_clk),
+                within_skew(t_phys, clk_b, delta_clk),
+                expires_ns <= clk_b,
+                clk_a < safe_stop_a,
+            ),
+            # 2) Thm 2c positive safe window
+            z3.And(2 * delta_clk < ttl_ns, z3.Not(acq_a < safe_stop_a)),
+            # 3) Thm 2d heartbeat renewal liveness before peer expiry
+            z3.And(
+                p_hb + l_rpc + 2 * delta_clk < ttl_ns,
+                within_skew(t_phys, clk_a, delta_clk),
+                within_skew(t_phys, clk_b, delta_clk),
+                clk_a <= acq_a + p_hb + l_rpc,
+                z3.Not(clk_b < expires_ns),
+            ),
+            # 4) Thm 2d exact integer floor quantization on [K, K+1)
+            z3.And(
+                k_val * denom <= ttl_num,
+                ttl_num < (k_val + 1) * denom,
+                z3.Or(z3.Not(quantize_ttl_valid(ttl_num, denom)), quantize_ttl_val(ttl_num, denom) != k_val),
+            ),
+            # 5) Thm 2d fail-closed sub-nanosecond rejection (INVALID_TTL) + min_ttl_ns floor
+            quantize_ttl_valid(sub_num, sub_den),
+            z3.And(
+                p_hb + l_rpc + 2 * delta_clk < min_ttl_ns,
+                min_ttl_ns <= q_ns,
+                z3.Not(z3.And(2 * delta_clk < q_ns, p_hb + l_rpc + 2 * delta_clk < q_ns)),
+            ),
+        ),
+    )
+    res_safe = _check(s_safe, "unsat", "Audit 20 safety")
+
+    s_wit = _new_solver()
+    s_wit.add(
+        acq_a == 10000, ttl_ns == 10000, delta_clk == 500,
+        p_hb == 2000, l_rpc == 500, min_ttl_ns == 4000, q_ns == 5000,
+        t_phys == 12500, clk_a == 12500, clk_b == 13000,
+        within_skew(t_phys, clk_a, delta_clk),
+        within_skew(t_phys, clk_b, delta_clk),
+        acq_a < safe_stop_a,
+        clk_a <= acq_a + p_hb + l_rpc,
+        clk_b < expires_ns,
+        k_val == 2, ttl_num == 5, denom == 2,
+        quantize_ttl_valid(ttl_num, denom),
+        quantize_ttl_val(ttl_num, denom) == 2,
+        sub_num == 1, sub_den == 2,
+        z3.Not(quantize_ttl_valid(sub_num, sub_den)),
+    )
+    res_wit = _check(s_wit, "sat", "Audit 20 witness")
+
+    # Guard removal: unguarded clk_A < expires_ns (with acq_A <= clk_A) allows dual-owner overlap AND
+    # exact equality ttl_eq == P_hb + L_rpc + 2*delta_clk permits premature peer reap.
+    m_tp, m_ca, m_cb, m_ttl_eq = z3.Ints("a20m_tp a20m_ca a20m_cb a20m_ttleq")
+    s_mut = _new_solver()
+    s_mut.add(
+        acq_a == 10000, ttl_ns == 10000, delta_clk == 500,
+        p_hb == 2000, l_rpc == 500,
+        within_skew(t_phys, clk_a, delta_clk),
+        within_skew(t_phys, clk_b, delta_clk),
+        acq_a <= clk_a,
+        clk_a < expires_ns,
+        expires_ns <= clk_b,
+        clk_b == clk_a + 2 * delta_clk,
+        m_ttl_eq == p_hb + l_rpc + 2 * delta_clk,
+        within_skew(m_tp, m_ca, delta_clk),
+        within_skew(m_tp, m_cb, delta_clk),
+        m_ca == acq_a + p_hb + l_rpc,
+        acq_a + m_ttl_eq <= m_cb,
+    )
+    res_mut = _check(s_mut, "sat", "Audit 20 guard-removal")
+
+    return {
+        "audit": "audit_20_thm2cd_clock_skew_and_ttl_ns_quantization",
+        "theorems": [
+            "thm2c_clock_skew_safe_mutual_exclusion",
+            "thm2d_heartbeat_liveness_and_ttl_ns_quantization",
+        ],
+        "bmc_steps": 1,
+        "safety_check": res_safe,
+        "witness_check": res_wit,
+        "guard_removal_cex": res_mut,
+        "ok": True,
+    }
+
+
+def _build_forest_drain_bmc(
+    prefix: str,
+    n_children: int = 3,
+    *,
+    enforce_all_clean_for_drain: bool = True,
+    hung_idx: int | None = None,
+) -> Dict[str, Any]:
+    """Build k=4 BMC over a 3-child DrainForestState mirroring FairDrainStep / HungChildPeerStep.
+
+    ParentMode: 0=clean_free, 1=shared_parent, 2=tainted_recovery, 3=exclusive_drain
+    ChildMode:  0=clean_free, 1=held(exp), 2=pending_taint(rem), 3=tainted_recovery
+    """
+    r_cas = z3.Int(f"{prefix}_rcas")
+    clk = z3.Int(f"{prefix}_clk")
+    par = [z3.Int(f"{prefix}_par_{t}") for t in range(BMC_K + 1)]
+    pdir = [z3.Bool(f"{prefix}_pdir_{t}") for t in range(BMC_K + 1)]
+    cm = [[z3.Int(f"{prefix}_cm_{t}_{i}") for i in range(n_children)] for t in range(BMC_K + 1)]
+    cexp = [[z3.Int(f"{prefix}_cexp_{t}_{i}") for i in range(n_children)] for t in range(BMC_K + 1)]
+    crem = [[z3.Int(f"{prefix}_crem_{t}_{i}") for i in range(n_children)] for t in range(BMC_K + 1)]
+    act = [z3.Int(f"{prefix}_act_{t}") for t in range(BMC_K)]
+    tidx = [z3.Int(f"{prefix}_idx_{t}") for t in range(BMC_K)]
+
+    def all_clean(t: int) -> z3.BoolRef:
+        return z3.And(*[cm[t][i] == 0 for i in range(n_children)])
+
+    def has_tp(t: int) -> z3.BoolRef:
+        return z3.Or(*[z3.Or(cm[t][i] == 2, cm[t][i] == 3) for i in range(n_children)])
+
+    def has_held(t: int) -> z3.BoolRef:
+        return z3.Or(*[cm[t][i] == 1 for i in range(n_children)])
+
+    def forest_inv(t: int) -> z3.BoolRef:
+        cas_b = z3.And(*[z3.Implies(cm[t][i] == 2, z3.And(crem[t][i] >= 0, crem[t][i] <= r_cas)) for i in range(n_children)])
+        return z3.And(
+            z3.Implies(par[t] == 3, z3.And(all_clean(t), z3.Not(pdir[t]))),
+            z3.Implies(par[t] == 2, pdir[t]),
+            cas_b,
+            z3.Implies(has_tp(t), par[t] != 3),
+            z3.Implies(has_held(t), par[t] != 3),
+        )
+
+    def c_weight(t: int, i: int) -> z3.ArithRef:
+        return z3.If(
+            cm[t][i] == 0,
+            z3.IntVal(0),
+            z3.If(
+                cm[t][i] == 3,
+                z3.IntVal(1),
+                z3.If(cm[t][i] == 2, 3 + crem[t][i], 4 + r_cas),
+            ),
+        )
+
+    def drain_rank(t: int) -> z3.ArithRef:
+        cw = z3.Sum([c_weight(t, i) for i in range(n_children)])
+        pw = z3.If(pdir[t], z3.IntVal(1), z3.IntVal(0))
+        ew = z3.If(par[t] == 3, z3.IntVal(0), z3.IntVal(1))
+        return cw + pw + ew
+
+    cons: List[z3.BoolRef] = [
+        r_cas >= 0, r_cas <= 3, clk >= 0,
+        par[0] >= 0, par[0] <= 3,
+        *[z3.And(cm[0][i] >= 0, cm[0][i] <= 3, cexp[0][i] >= 0, crem[0][i] >= 0) for i in range(n_children)],
+        forest_inv(0),
+    ]
+
+    for t in range(BMC_K):
+        same_c = [
+            z3.And(cm[t + 1][i] == cm[t][i], cexp[t + 1][i] == cexp[t][i], crem[t + 1][i] == crem[t][i])
+            for i in range(n_children)
+        ]
+
+        def set_child(idx_expr: z3.ArithRef, new_m: z3.ArithRef, new_rem: z3.ArithRef) -> z3.BoolRef:
+            parts = []
+            for i in range(n_children):
+                parts.append(
+                    z3.If(
+                        idx_expr == i,
+                        z3.And(cm[t + 1][i] == new_m, cexp[t + 1][i] == cexp[t][i], crem[t + 1][i] == new_rem),
+                        same_c[i],
+                    )
+                )
+            return z3.And(*parts)
+
+        idx_bounds = z3.And(tidx[t] >= 0, tidx[t] < n_children)
+        if hung_idx is not None:
+            idx_bounds = z3.And(idx_bounds, tidx[t] != hung_idx)
+
+        def cm_at(idx_expr: z3.ArithRef) -> z3.ArithRef:
+            e = cm[t][n_children - 1]
+            for i in range(n_children - 2, -1, -1):
+                e = z3.If(idx_expr == i, cm[t][i], e)
+            return e
+
+        def exp_at(idx_expr: z3.ArithRef) -> z3.ArithRef:
+            e = cexp[t][n_children - 1]
+            for i in range(n_children - 2, -1, -1):
+                e = z3.If(idx_expr == i, cexp[t][i], e)
+            return e
+
+        def rem_at(idx_expr: z3.ArithRef) -> z3.ArithRef:
+            e = crem[t][n_children - 1]
+            for i in range(n_children - 2, -1, -1):
+                e = z3.If(idx_expr == i, crem[t][i], e)
+            return e
+
+        # 0: reap_expired_child
+        st_reap = z3.And(
+            act[t] == 0, idx_bounds, par[t] != 3,
+            cm_at(tidx[t]) == 1, exp_at(tidx[t]) <= clk,
+            par[t + 1] == par[t], pdir[t + 1] == pdir[t],
+            set_child(tidx[t], z3.IntVal(2), r_cas),
+        )
+        # 1: reconcile_cas_conflict
+        st_cas = z3.And(
+            act[t] == 1, idx_bounds, par[t] != 3,
+            cm_at(tidx[t]) == 2, rem_at(tidx[t]) > 0,
+            par[t + 1] == par[t], pdir[t + 1] == pdir[t],
+            set_child(tidx[t], z3.IntVal(2), rem_at(tidx[t]) - 1),
+        )
+        # 2: reconcile_pending_child
+        st_rec_p = z3.And(
+            act[t] == 2, idx_bounds, par[t] != 3,
+            cm_at(tidx[t]) == 2,
+            par[t + 1] == 2, pdir[t + 1] == z3.BoolVal(True),
+            set_child(tidx[t], z3.IntVal(3), z3.IntVal(0)),
+        )
+        # 3: recover_tainted_child
+        st_rec_t = z3.And(
+            act[t] == 3, idx_bounds, par[t] != 3,
+            cm_at(tidx[t]) == 3,
+            par[t + 1] == par[t], pdir[t + 1] == pdir[t],
+            set_child(tidx[t], z3.IntVal(0), z3.IntVal(0)),
+        )
+        # 4: clear_parent_taint
+        st_clr_p = z3.And(
+            act[t] == 4, par[t] != 3, pdir[t], all_clean(t),
+            par[t + 1] == 0, pdir[t + 1] == z3.BoolVal(False),
+            *same_c,
+        )
+        # 5: admit_exclusive_drain
+        drain_guard = all_clean(t) if enforce_all_clean_for_drain else z3.And(*[cm[t][i] == 0 for i in range(1, n_children)])
+        st_admit = z3.And(
+            act[t] == 5, par[t] != 3, par[t] != 2, drain_guard, z3.Not(pdir[t]),
+            par[t + 1] == 3, pdir[t + 1] == pdir[t],
+            *same_c,
+        )
+        # 6: noop_wait (only enabled in HungChildPeerStep mode)
+        st_noop = z3.And(
+            act[t] == 6,
+            par[t + 1] == par[t], pdir[t + 1] == pdir[t],
+            *same_c,
+        )
+        if hung_idx is None:
+            cons.append(z3.Or(st_reap, st_cas, st_rec_p, st_rec_t, st_clr_p, st_admit))
+        else:
+            cons.append(z3.Or(st_reap, st_rec_p, st_rec_t, st_admit, st_noop))
+
+    return {
+        "constraints": cons,
+        "r_cas": r_cas, "clk": clk,
+        "par": par, "pdir": pdir, "cm": cm, "cexp": cexp, "crem": crem,
+        "act": act, "tidx": tidx,
+        "forest_inv": forest_inv, "drain_rank": drain_rank, "all_clean": all_clean,
+    }
+
+
+def audit_21_thm6c_nonangelic_forest_drain_liveness() -> Dict[str, Any]:
+    """Mirror Theorem 6c via k=4 BMC: ForestSafeInv preservation and strict drainRank descent."""
+    m_safe = _build_forest_drain_bmc("a21s", enforce_all_clean_for_drain=True)
+    violations: List[z3.BoolRef] = []
+    for t in range(BMC_K):
+        violations.append(z3.Not(m_safe["forest_inv"](t + 1)))
+        violations.append(z3.Not(m_safe["drain_rank"](t + 1) < m_safe["drain_rank"](t)))
+
+    s_safe = _new_solver()
+    s_safe.add(*m_safe["constraints"], z3.Or(*violations))
+    res_safe = _check(s_safe, "unsat", "Audit 21 safety")
+
+    # Concrete 4-step fair drain convergence from [pending_taint 0, clean, clean] -> exclusive_drain
+    m_wit = _build_forest_drain_bmc("a21w", enforce_all_clean_for_drain=True)
+    s_wit = _new_solver()
+    s_wit.add(
+        *m_wit["constraints"],
+        m_wit["r_cas"] == 1, m_wit["clk"] == 5000,
+        m_wit["par"][0] == 1, z3.Not(m_wit["pdir"][0]),
+        m_wit["cm"][0][0] == 2, m_wit["crem"][0][0] == 0,
+        m_wit["cm"][0][1] == 0, m_wit["cm"][0][2] == 0,
+        m_wit["act"][0] == 2, m_wit["tidx"][0] == 0,
+        m_wit["act"][1] == 3, m_wit["tidx"][1] == 0,
+        m_wit["act"][2] == 4,
+        m_wit["act"][3] == 5,
+        m_wit["par"][4] == 3,
+        m_wit["drain_rank"](4) == 0,
+    )
+    res_wit = _check(s_wit, "sat", "Audit 21 witness")
+
+    # Guard removal: omitting child 0 from AllClean admits exclusive_drain at step 4 while child 0 stays held
+    m_mut = _build_forest_drain_bmc("a21m", n_children=4, enforce_all_clean_for_drain=False)
+    s_mut = _new_solver()
+    s_mut.add(
+        *m_mut["constraints"],
+        m_mut["par"][0] == 1, z3.Not(m_mut["pdir"][0]),
+        m_mut["cm"][0][0] == 1,
+        m_mut["cm"][0][1] == 3, m_mut["cm"][0][2] == 3, m_mut["cm"][0][3] == 3,
+        m_mut["act"][0] == 3, m_mut["tidx"][0] == 1,
+        m_mut["act"][1] == 3, m_mut["tidx"][1] == 2,
+        m_mut["act"][2] == 3, m_mut["tidx"][2] == 3,
+        m_mut["act"][3] == 5,
+        m_mut["par"][4] == 3,
+        z3.Not(m_mut["forest_inv"](4)),
+    )
+    res_mut = _check(s_mut, "sat", "Audit 21 guard-removal")
+
+    return {
+        "audit": "audit_21_thm6c_nonangelic_forest_drain_liveness",
+        "theorems": ["thm6c_nonangelic_forest_drain_liveness"],
+        "bmc_steps": BMC_K,
+        "safety_check": res_safe,
+        "witness_check": res_wit,
+        "guard_removal_cex": res_mut,
+        "ok": True,
+    }
+
+
+def audit_22_thm6d_hung_child_impossibility() -> Dict[str, Any]:
+    """Mirror Theorem 6d via k=4 BMC: hung child blocks exclusive_drain despite full peer progress."""
+    m_safe = _build_forest_drain_bmc("a22s", enforce_all_clean_for_drain=True, hung_idx=0)
+    s_safe = _new_solver()
+    s_safe.add(
+        *m_safe["constraints"],
+        m_safe["cm"][0][0] != 0,
+        z3.Or(*[m_safe["par"][t] == 3 for t in range(BMC_K + 1)]),
+    )
+    res_safe = _check(s_safe, "unsat", "Audit 22 safety")
+
+    # Concrete witness: child 1 reaps -> reconciles -> recovers while child 0 stays held; parent never drains
+    m_wit = _build_forest_drain_bmc("a22w", enforce_all_clean_for_drain=True, hung_idx=0)
+    s_wit = _new_solver()
+    s_wit.add(
+        *m_wit["constraints"],
+        m_wit["r_cas"] == 0, m_wit["clk"] == 5000,
+        m_wit["par"][0] == 1, z3.Not(m_wit["pdir"][0]),
+        m_wit["cm"][0][0] == 1, m_wit["cexp"][0][0] == 9000,
+        m_wit["cm"][0][1] == 1, m_wit["cexp"][0][1] == 4000,
+        m_wit["cm"][0][2] == 0,
+        m_wit["act"][0] == 0, m_wit["tidx"][0] == 1,
+        m_wit["act"][1] == 2, m_wit["tidx"][1] == 1,
+        m_wit["act"][2] == 3, m_wit["tidx"][2] == 1,
+        m_wit["act"][3] == 6,
+        m_wit["cm"][4][1] == 0,
+        m_wit["cm"][4][0] == 1,
+        m_wit["par"][4] != 3,
+    )
+    res_wit = _check(s_wit, "sat", "Audit 22 witness")
+
+    # Guard removal: omitting child-0 cleanliness lets parent admit exclusive_drain while child 0 stays hung
+    m_mut = _build_forest_drain_bmc("a22m", enforce_all_clean_for_drain=False, hung_idx=0)
+    s_mut = _new_solver()
+    s_mut.add(
+        *m_mut["constraints"],
+        m_mut["par"][0] == 1, z3.Not(m_mut["pdir"][0]),
+        m_mut["cm"][0][0] == 1, m_mut["cm"][0][1] == 0, m_mut["cm"][0][2] == 0,
+        m_mut["act"][0] == 5,
+        m_mut["par"][1] == 3,
+    )
+    res_mut = _check(s_mut, "sat", "Audit 22 guard-removal")
+
+    return {
+        "audit": "audit_22_thm6d_hung_child_impossibility",
+        "theorems": ["thm6d_hung_child_impossibility"],
+        "bmc_steps": BMC_K,
+        "safety_check": res_safe,
+        "witness_check": res_wit,
+        "guard_removal_cex": res_mut,
+        "ok": True,
+    }
+
+
+def audit_23_thm12b_writeahead_pending_taint_and_parent_clear() -> Dict[str, Any]:
+    """Mirror Theorem 12b via symbolic-init k=4 BMC: true single-key write-ahead NATS transitions & strict parent clear."""
+    # Parent states: 0=cleanFree, 1=held, 2=exclusiveDrain, 3=taintedRecovery
+    par = [z3.Int(f"a23_par_{t}") for t in range(BMC_K + 1)]
+    pdir = [z3.Bool(f"a23_pdir_{t}") for t in range(BMC_K + 1)]
+    held = [[z3.Bool(f"a23_h_{t}_{i}") for i in range(2)] for t in range(BMC_K + 1)]
+    tc = [[z3.Bool(f"a23_tc_{t}_{i}") for i in range(2)] for t in range(BMC_K + 1)]
+    pt = [[z3.Bool(f"a23_pt_{t}_{i}") for i in range(2)] for t in range(BMC_K + 1)]
+    act = [z3.Int(f"a23_act_{t}") for t in range(BMC_K)]
+    cid = [z3.Int(f"a23_cid_{t}") for t in range(BMC_K)]
+    rel_clean = [z3.Bool(f"a23_rcl_{t}") for t in range(BMC_K)]
+
+    def any_held(t: int) -> z3.BoolRef:
+        return z3.Or(held[t][0], held[t][1])
+
+    def any_tc(t: int) -> z3.BoolRef:
+        return z3.Or(tc[t][0], tc[t][1])
+
+    def any_pt(t: int) -> z3.BoolRef:
+        return z3.Or(pt[t][0], pt[t][1])
+
+    def wa_inv(t: int) -> z3.BoolRef:
+        return z3.And(
+            z3.Implies(par[t] == 2, z3.And(z3.Not(any_held(t)), z3.Not(any_pt(t)), z3.Not(any_tc(t)), z3.Not(pdir[t]))),
+            z3.Implies(par[t] == 0, z3.And(z3.Not(any_held(t)), z3.Not(any_pt(t)), z3.Not(any_tc(t)), z3.Not(pdir[t]))),
+            z3.Implies(pdir[t], par[t] == 3),
+            z3.Implies(any_held(t), par[t] != 2),
+            z3.Implies(any_held(t), par[t] != 0),
+            z3.Implies(z3.And(any_tc(t), z3.Not(any_pt(t))), par[t] == 3),
+        )
+
+    def reserve_wa(t: int) -> z3.BoolRef:
+        return z3.And(par[t] == 0, z3.Not(any_pt(t)), z3.Not(any_tc(t)))
+
+    def child_wa(t: int) -> z3.BoolRef:
+        return z3.And(par[t] == 1, z3.Not(any_pt(t)), z3.Not(any_tc(t)))
+
+    def drain_wa(t: int) -> z3.BoolRef:
+        return z3.And(par[t] == 0, z3.Not(any_held(t)), z3.Not(any_pt(t)), z3.Not(any_tc(t)))
+
+    def clear_parent_strict(t: int, clean_ok: z3.BoolRef) -> z3.BoolRef:
+        return z3.And(par[t] == 3, z3.Not(any_held(t)), z3.Not(any_pt(t)), z3.Not(any_tc(t)), clean_ok)
+
+    def build_steps(*, enforce_wa_stage: bool = True) -> List[z3.BoolRef]:
+        # Symbolic initial state satisfying WriteAheadInv so all 11 single-key transitions are reachable in k=4 steps
+        cons: List[z3.BoolRef] = [par[0] >= 0, par[0] <= 3, wa_inv(0)]
+        for t in range(BMC_K):
+            def upd(arr, idx_e, val):
+                return z3.And(*[arr[t + 1][i] == z3.If(idx_e == i, val, arr[t][i]) for i in range(2)])
+
+            same_h = z3.And(*[held[t + 1][i] == held[t][i] for i in range(2)])
+            same_tc = z3.And(*[tc[t + 1][i] == tc[t][i] for i in range(2)])
+            same_pt = z3.And(*[pt[t + 1][i] == pt[t][i] for i in range(2)])
+            idx_ok = z3.Or(cid[t] == 0, cid[t] == 1)
+            h_at = z3.If(cid[t] == 0, held[t][0], held[t][1])
+            tc_at = z3.If(cid[t] == 0, tc[t][0], tc[t][1])
+            pt_at = z3.If(cid[t] == 0, pt[t][0], pt[t][1])
+
+            # 0: reserve_parent_held (single parent key)
+            s0 = z3.And(act[t] == 0, reserve_wa(t), par[t + 1] == 1, pdir[t + 1] == pdir[t], same_h, same_tc, same_pt)
+            # 1: insert_child_holder (single child holder key)
+            s1 = z3.And(act[t] == 1, idx_ok, child_wa(t), z3.Not(h_at), par[t + 1] == par[t], pdir[t + 1] == pdir[t],
+                        upd(held, cid[t], z3.BoolVal(True)), same_tc, same_pt)
+            # 2: stage_pending_taint (single pending-taint key)
+            s2 = z3.And(act[t] == 2, idx_ok, h_at, par[t] != 2, z3.Not(pt_at),
+                        par[t + 1] == par[t], pdir[t + 1] == pdir[t], same_h, same_tc, upd(pt, cid[t], z3.BoolVal(True)))
+            # 3: commit_child_taint (or unguarded skip-writeahead when enforce_wa_stage=False)
+            s3 = z3.And(
+                act[t] == 3, idx_ok,
+                pt_at if enforce_wa_stage else z3.And(h_at, z3.Not(any_pt(t))),
+                z3.Not(tc_at),
+                par[t + 1] == par[t], pdir[t + 1] == pdir[t],
+                same_h if enforce_wa_stage else upd(held, cid[t], z3.BoolVal(False)),
+                upd(tc, cid[t], z3.BoolVal(True)), same_pt,
+            )
+            # 4: materialize_parent_taint (single parent key)
+            s4 = z3.And(act[t] == 4, idx_ok, pt_at, tc_at, par[t + 1] == 3, pdir[t + 1] == pdir[t], same_h, same_tc, same_pt)
+            # 5: delete_tainted_holder (single holder key)
+            s5 = z3.And(act[t] == 5, idx_ok, pt_at, tc_at, par[t] == 3, h_at,
+                        par[t + 1] == 3, pdir[t + 1] == pdir[t], upd(held, cid[t], z3.BoolVal(False)), same_tc, same_pt)
+            # 6: reconcile_clear_pending (single pending key)
+            s6 = z3.And(act[t] == 6, idx_ok, pt_at, tc_at, par[t] == 3, z3.Not(h_at),
+                        par[t + 1] == 3, pdir[t + 1] == pdir[t], same_h, same_tc, upd(pt, cid[t], z3.BoolVal(False)))
+            # 7: claim_drain (single parent key)
+            s7 = z3.And(act[t] == 7, drain_wa(t), par[t + 1] == 2, pdir[t + 1] == pdir[t], same_h, same_tc, same_pt)
+            # 8: release_drain (single parent key)
+            s8 = z3.And(act[t] == 8, par[t] == 2,
+                        par[t + 1] == z3.If(rel_clean[t], z3.IntVal(0), z3.IntVal(3)),
+                        pdir[t + 1] == z3.Not(rel_clean[t]), same_h, same_tc, same_pt)
+            # 9: clear_child_taint (single child taint key, strictly requires Not(h_at) and Not(pt_at))
+            s9 = z3.And(act[t] == 9, idx_ok, tc_at, z3.Not(h_at), z3.Not(pt_at),
+                        par[t + 1] == par[t], pdir[t + 1] == pdir[t], same_h, upd(tc, cid[t], z3.BoolVal(False)), same_pt)
+            # 10: auto_clean_parent_after_children / clear_parent_taint_strict (single parent key)
+            s10 = z3.And(act[t] == 10, clear_parent_strict(t, z3.BoolVal(True)),
+                         par[t + 1] == 0, pdir[t + 1] == z3.BoolVal(False), same_h, same_tc, same_pt)
+            cons.append(z3.Or(s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10))
+        return cons
+
+    cons_safe = build_steps(enforce_wa_stage=True)
+    clean_ok = z3.Bool("a23_clean")
+    slot_local, opt_in, terr, auth_ref = z3.Bools("a23_sloc a23_opt a23_terr a23_aref")
+    fb_adm = z3.And(slot_local, opt_in, terr, z3.Not(auth_ref))
+
+    violations: List[z3.BoolRef] = [
+        z3.And(auth_ref, fb_adm),
+        z3.And(z3.Not(slot_local), fb_adm),
+    ]
+    for t in range(BMC_K + 1):
+        violations.extend([
+            z3.Not(wa_inv(t)),
+            z3.And(z3.Or(any_pt(t), any_tc(t)), z3.Or(drain_wa(t), child_wa(t), clear_parent_strict(t, clean_ok))),
+        ])
+
+    s_safe = _new_solver()
+    s_safe.add(*cons_safe, z3.Or(*violations))
+    res_safe = _check(s_safe, "unsat", "Audit 23 safety")
+
+    # 4-step single-key witness exercising write-ahead staging -> commit_child_taint -> materialize_parent -> delete_holder
+    s_wit = _new_solver()
+    s_wit.add(
+        *cons_safe,
+        par[0] == 1, z3.Not(pdir[0]), held[0][0], z3.Not(held[0][1]),
+        z3.Not(tc[0][0]), z3.Not(tc[0][1]), z3.Not(pt[0][0]), z3.Not(pt[0][1]),
+        act[0] == 2, cid[0] == 0,   # stage_pending_taint(0)
+        act[1] == 3, cid[1] == 0,   # commit_child_taint(0)
+        act[2] == 4, cid[2] == 0,   # materialize_parent_taint(0)
+        act[3] == 5, cid[3] == 0,   # delete_tainted_holder(0)
+        par[4] == 3, tc[4][0], pt[4][0], z3.Not(held[4][0]),
+        z3.Not(drain_wa(4)),
+        z3.Not(clear_parent_strict(4, z3.BoolVal(True))),
+    )
+    res_wit = _check(s_wit, "sat", "Audit 23 witness")
+
+    # Guard removal on BMC-reached states (single solver preserving tri-query accounting):
+    # (a) omitting write-ahead staging breaks WriteAheadInv at t=1 on a valid held state, AND
+    # (b) on a valid reconciled state reached via safe single-key steps (par=3, tc[0]=True, pt=empty, held=empty),
+    #     dropping tainted-child/pending checks admits clearing parent while clear_parent_strict rejects it.
+    cons_mut = build_steps(enforce_wa_stage=False)
+    # Independent variable copy for (b) inside the same solver so both guard removals are jointly verified
+    par2 = [z3.Int(f"a23m_par_{t}") for t in range(BMC_K + 1)]
+    pdir2 = [z3.Bool(f"a23m_pdir_{t}") for t in range(BMC_K + 1)]
+    h2 = [[z3.Bool(f"a23m_h_{t}_{i}") for i in range(2)] for t in range(BMC_K + 1)]
+    tc2 = [[z3.Bool(f"a23m_tc_{t}_{i}") for i in range(2)] for t in range(BMC_K + 1)]
+    pt2 = [[z3.Bool(f"a23m_pt_{t}_{i}") for i in range(2)] for t in range(BMC_K + 1)]
+    s_mut = _new_solver()
+    s_mut.add(
+        *cons_mut,
+        par[0] == 1, z3.Not(pdir[0]), held[0][0], z3.Not(held[0][1]),
+        z3.Not(tc[0][0]), z3.Not(tc[0][1]), z3.Not(pt[0][0]), z3.Not(pt[0][1]),
+        act[0] == 3, cid[0] == 0,   # unguarded commit_child_taint skipping write-ahead
+        z3.Not(wa_inv(1)),
+        act[1] == 9, cid[1] == 0,
+        act[2] == 1, cid[2] == 1,
+        act[3] == 2, cid[3] == 1,
+        # (b) 4-step safe single-key reconciliation chain: commit_child -> materialize_parent -> delete_holder -> clear_pending
+        par2[0] == 1, z3.Not(pdir2[0]), h2[0][0], z3.Not(h2[0][1]), z3.Not(tc2[0][0]), z3.Not(tc2[0][1]), pt2[0][0], z3.Not(pt2[0][1]),
+        # Step 0->1: commit_child_taint(0)
+        par2[1] == 1, pdir2[1] == pdir2[0], h2[1][0] == h2[0][0], h2[1][1] == h2[0][1], tc2[1][0], tc2[1][1] == tc2[0][1], pt2[1][0] == pt2[0][0], pt2[1][1] == pt2[0][1],
+        # Step 1->2: materialize_parent_taint(0)
+        par2[2] == 3, pdir2[2] == pdir2[1], h2[2][0] == h2[1][0], h2[2][1] == h2[1][1], tc2[2][0] == tc2[1][0], tc2[2][1] == tc2[1][1], pt2[2][0] == pt2[1][0], pt2[2][1] == pt2[1][1],
+        # Step 2->3: delete_tainted_holder(0)
+        par2[3] == 3, pdir2[3] == pdir2[2], z3.Not(h2[3][0]), h2[3][1] == h2[2][1], tc2[3][0] == tc2[2][0], tc2[3][1] == tc2[2][1], pt2[3][0] == pt2[2][0], pt2[3][1] == pt2[2][1],
+        # Step 3->4: reconcile_clear_pending(0)
+        par2[4] == 3, pdir2[4] == pdir2[3], h2[4][0] == h2[3][0], h2[4][1] == h2[3][1], tc2[4][0] == tc2[3][0], tc2[4][1] == tc2[3][1], z3.Not(pt2[4][0]), pt2[4][1] == pt2[3][1],
+        # At t=4: unguarded parent clear passes while strict parent clear rejects
+        z3.And(par2[4] == 3, z3.Not(z3.Or(h2[4][0], h2[4][1])), z3.BoolVal(True)),
+        z3.Not(z3.And(par2[4] == 3, z3.Not(z3.Or(h2[4][0], h2[4][1])), z3.Not(z3.Or(pt2[4][0], pt2[4][1])), z3.Not(z3.Or(tc2[4][0], tc2[4][1])), z3.BoolVal(True))),
+    )
+    res_mut = _check(s_mut, "sat", "Audit 23 guard-removal")
+
+    return {
+        "audit": "audit_23_thm12b_writeahead_pending_taint_and_parent_clear",
+        "theorems": ["thm12b_writeahead_pending_taint_and_parent_clear_barrier"],
+        "bmc_steps": BMC_K,
+        "safety_check": res_safe,
+        "witness_check": res_wit,
+        "guard_removal_cex": res_mut,
+        "ok": True,
+    }
+
+
+def audit_24_thm12c_bounded_cas_reconciliation_and_livelock() -> Dict[str, Any]:
+    """Mirror Theorem 12c via k=4 BMC: bounded CAS ranking descent vs. unbounded conflict livelock."""
+    r_cas = z3.Int("a24_rcas")
+    qlen = [z3.Int(f"a24_qlen_{t}") for t in range(BMC_K + 1)]
+    coh = [z3.Int(f"a24_coh_{t}") for t in range(BMC_K + 1)]
+    par = [z3.Int(f"a24_par_{t}") for t in range(BMC_K + 1)]
+    mat = [z3.Int(f"a24_mat_{t}") for t in range(BMC_K + 1)]
+    act = [z3.Int(f"a24_act_{t}") for t in range(BMC_K)]
+    next_c = [z3.Int(f"a24_nc_{t}") for t in range(BMC_K)]
+
+    def cas_inv(t: int) -> z3.BoolRef:
+        return z3.And(
+            z3.Implies(qlen[t] > 0, par[t] != 3),
+            z3.Implies(qlen[t] > 0, z3.And(coh[t] >= 0, coh[t] <= r_cas)),
+            z3.Implies(mat[t] > 0, par[t] == 2),
+        )
+
+    def rec_rank(t: int) -> z3.ArithRef:
+        return qlen[t] * (r_cas + 1) + z3.If(qlen[t] == 0, z3.IntVal(0), coh[t])
+
+    def build_cas_steps(bounded: bool) -> List[z3.BoolRef]:
+        cons: List[z3.BoolRef] = [
+            r_cas >= 0, r_cas <= 3,
+            qlen[0] >= 0, qlen[0] <= 4,
+            coh[0] >= 0, par[0] >= 0, par[0] <= 3, mat[0] >= 0,
+            cas_inv(0),
+        ]
+        for t in range(BMC_K):
+            s_conf = z3.And(
+                act[t] == 0,
+                qlen[t] > 0,
+                coh[t] > 0 if bounded else z3.BoolVal(True),
+                qlen[t + 1] == qlen[t],
+                coh[t + 1] == (coh[t] - 1 if bounded else coh[t]),
+                par[t + 1] == par[t],
+                mat[t + 1] == mat[t],
+            )
+            s_comm = z3.And(
+                act[t] == 1,
+                qlen[t] > 0,
+                next_c[t] >= 0, next_c[t] <= r_cas,
+                qlen[t + 1] == qlen[t] - 1,
+                coh[t + 1] == z3.If(qlen[t] == 1, z3.IntVal(0), next_c[t]),
+                par[t + 1] == 2,
+                mat[t + 1] == mat[t] + 1,
+            )
+            cons.append(z3.Or(s_conf, s_comm))
+        return cons
+
+    cons_safe = build_cas_steps(bounded=True)
+    violations: List[z3.BoolRef] = []
+    for t in range(BMC_K):
+        violations.append(z3.Not(cas_inv(t + 1)))
+        violations.append(z3.Not(rec_rank(t + 1) < rec_rank(t)))
+
+    s_safe = _new_solver()
+    s_safe.add(*cons_safe, z3.Or(*violations))
+    res_safe = _check(s_safe, "unsat", "Audit 24 safety")
+
+    # 4-step bounded convergence from qlen=2, r_cas=1, coh=1 -> qlen=0, par=tainted_recovery
+    s_wit = _new_solver()
+    s_wit.add(
+        *cons_safe,
+        r_cas == 1, qlen[0] == 2, coh[0] == 1, par[0] == 1, mat[0] == 0,
+        act[0] == 0,
+        act[1] == 1, next_c[1] == 1,
+        act[2] == 0,
+        act[3] == 1, next_c[3] == 0,
+        qlen[4] == 0, par[4] == 2, rec_rank(4) == 0,
+    )
+    res_wit = _check(s_wit, "sat", "Audit 24 witness")
+
+    # Guard removal: unbounded CAS conflicts admit 4-step livelock preserving CasSafeInv with qlen > 0 forever
+    cons_mut = build_cas_steps(bounded=False)
+    s_mut = _new_solver()
+    s_mut.add(
+        *cons_mut,
+        qlen[0] == 2, coh[0] == 0, par[0] == 1, mat[0] == 0,
+        *[z3.And(act[t] == 0, cas_inv(t + 1), qlen[t + 1] > 0) for t in range(BMC_K)],
+        rec_rank(4) == rec_rank(0),
+    )
+    res_mut = _check(s_mut, "sat", "Audit 24 guard-removal")
+
+    return {
+        "audit": "audit_24_thm12c_bounded_cas_reconciliation_and_livelock",
+        "theorems": ["thm12c_bounded_cas_reconciliation_ranking_and_livelock"],
+        "bmc_steps": BMC_K,
+        "safety_check": res_safe,
+        "witness_check": res_wit,
+        "guard_removal_cex": res_mut,
+        "ok": True,
+    }
+
+
+def audit_25_thm13abcd_coupled_four_subsystem_product() -> Dict[str, Any]:
+    """Mirror Theorems 13a--13d via k=4 BMC: unified 4-subsystem coupled product automaton."""
+    delta = z3.Int("a25_delta")
+    r_cas = z3.Int("a25_rcas")
+    t_phys = [z3.Int(f"a25_tp_{t}") for t in range(BMC_K + 1)]
+    gf = [z3.Int(f"a25_gf_{t}") for t in range(BMC_K + 1)]
+    sha = [z3.Int(f"a25_sha_{t}") for t in range(BMC_K + 1)]
+    has_ml = [z3.Bool(f"a25_hml_{t}") for t in range(BMC_K + 1)]
+    ml_own = [z3.Int(f"a25_mown_{t}") for t in range(BMC_K + 1)]
+    ml_tok = [z3.Int(f"a25_mtok_{t}") for t in range(BMC_K + 1)]
+    ml_acq = [z3.Int(f"a25_macq_{t}") for t in range(BMC_K + 1)]
+    ml_exp = [z3.Int(f"a25_mexp_{t}") for t in range(BMC_K + 1)]
+    ml_sha = [z3.Int(f"a25_msha_{t}") for t in range(BMC_K + 1)]
+    max_ret_tok = [z3.Int(f"a25_retmax_{t}") for t in range(BMC_K + 1)]
+    has_mq = [z3.Bool(f"a25_hmq_{t}") for t in range(BMC_K + 1)]
+    mq_cid = [z3.Int(f"a25_mqcid_{t}") for t in range(BMC_K + 1)]
+    mq_f = [z3.Int(f"a25_mqf_{t}") for t in range(BMC_K + 1)]
+    tip = [z3.Int(f"a25_tip_{t}") for t in range(BMC_K + 1)]
+    par = [z3.Int(f"a25_par_{t}") for t in range(BMC_K + 1)]
+    pdir = [z3.Bool(f"a25_pdir_{t}") for t in range(BMC_K + 1)]
+    cm = [[z3.Int(f"a25_cm_{t}_{i}") for i in range(2)] for t in range(BMC_K + 1)]
+    cexp = [[z3.Int(f"a25_cexp_{t}_{i}") for i in range(2)] for t in range(BMC_K + 1)]
+    act = [z3.Int(f"a25_act_{t}") for t in range(BMC_K)]
+    clk_u = [z3.Int(f"a25_clku_{t}") for t in range(BMC_K)]
+    ttl_u = [z3.Int(f"a25_ttlu_{t}") for t in range(BMC_K)]
+    dt_u = [z3.Int(f"a25_dt_{t}") for t in range(BMC_K)]
+    cid_u = [z3.Int(f"a25_cidu_{t}") for t in range(BMC_K)]
+    nsha_u = [z3.Int(f"a25_nsha_{t}") for t in range(BMC_K)]
+    cidx_u = [z3.Int(f"a25_cidx_{t}") for t in range(BMC_K)]
+
+    def within_skew(tp: z3.ArithRef, clk: z3.ArithRef) -> z3.BoolRef:
+        return z3.And(tp <= clk + delta, clk <= tp + delta)
+
+    def has_tp(t: int) -> z3.BoolRef:
+        return z3.Or(cm[t][0] == 2, cm[t][0] == 3, cm[t][1] == 2, cm[t][1] == 3)
+
+    def all_clean(t: int) -> z3.BoolRef:
+        return z3.And(cm[t][0] == 0, cm[t][1] == 0)
+
+    def prod_inv(t: int) -> z3.BoolRef:
+        return z3.And(
+            sha[t] > 0,
+            max_ret_tok[t] >= 0, max_ret_tok[t] <= gf[t],
+            z3.Implies(
+                has_ml[t],
+                z3.And(
+                    ml_tok[t] > 0, ml_tok[t] <= gf[t], ml_sha[t] > 0,
+                    2 * delta < ml_exp[t] - ml_acq[t],
+                    max_ret_tok[t] < ml_tok[t],
+                ),
+            ),
+            z3.Implies(has_mq[t], z3.And(mq_f[t] > 0, mq_f[t] <= gf[t])),
+            z3.Implies(par[t] == 3, z3.And(all_clean(t), z3.Not(pdir[t]))),
+            (par[t] == 2) == pdir[t],
+            z3.Implies(has_tp(t), par[t] != 3),
+            z3.Implies(z3.Or(cm[t][0] == 1, cm[t][1] == 1), par[t] != 3),
+            z3.Implies(par[t] == 0, z3.And(all_clean(t), z3.Not(pdir[t]))),
+        )
+
+    def build_product(enforce_child_taint_barrier: bool) -> List[z3.BoolRef]:
+        cons: List[z3.BoolRef] = [
+            delta >= 1, r_cas >= 0, t_phys[0] >= 0, gf[0] >= 0, tip[0] >= 0,
+            par[0] >= 0, par[0] <= 3,
+            cm[0][0] >= 0, cm[0][0] <= 3, cm[0][1] >= 0, cm[0][1] <= 3,
+            prod_inv(0),
+        ]
+        for t in range(BMC_K):
+            same_ml = z3.And(
+                has_ml[t + 1] == has_ml[t], ml_own[t + 1] == ml_own[t], ml_tok[t + 1] == ml_tok[t],
+                ml_acq[t + 1] == ml_acq[t], ml_exp[t + 1] == ml_exp[t], ml_sha[t + 1] == ml_sha[t],
+                max_ret_tok[t + 1] == max_ret_tok[t],
+            )
+            same_mq = z3.And(has_mq[t + 1] == has_mq[t], mq_cid[t + 1] == mq_cid[t], mq_f[t + 1] == mq_f[t])
+            same_forest = z3.And(
+                par[t + 1] == par[t], pdir[t + 1] == pdir[t],
+                cm[t + 1][0] == cm[t][0], cm[t + 1][1] == cm[t][1],
+                cexp[t + 1][0] == cexp[t][0], cexp[t + 1][1] == cexp[t][1],
+            )
+            # 0: advance_phys_clock
+            s0 = z3.And(
+                act[t] == 0, dt_u[t] >= 0, t_phys[t + 1] == t_phys[t] + dt_u[t],
+                gf[t + 1] == gf[t], sha[t + 1] == sha[t], tip[t + 1] == tip[t],
+                same_ml, same_mq, same_forest,
+            )
+            # 1: claim_manifest
+            s1 = z3.And(
+                act[t] == 1, z3.Not(has_ml[t]), within_skew(t_phys[t], clk_u[t]), 2 * delta < ttl_u[t],
+                t_phys[t + 1] == t_phys[t], gf[t + 1] == gf[t] + 1, sha[t + 1] == sha[t], tip[t + 1] == tip[t],
+                has_ml[t + 1], ml_own[t + 1] == cid_u[t], ml_tok[t + 1] == gf[t] + 1,
+                ml_acq[t + 1] == clk_u[t], ml_exp[t + 1] == clk_u[t] + ttl_u[t], ml_sha[t + 1] == sha[t],
+                max_ret_tok[t + 1] == max_ret_tok[t],
+                same_mq, same_forest,
+            )
+            # 2: reap_expired_manifest
+            s2 = z3.And(
+                act[t] == 2, has_ml[t], within_skew(t_phys[t], clk_u[t]), ml_exp[t] <= clk_u[t],
+                t_phys[t + 1] == t_phys[t], gf[t + 1] == gf[t], sha[t + 1] == sha[t], tip[t + 1] == tip[t],
+                z3.Not(has_ml[t + 1]),
+                max_ret_tok[t + 1] == z3.If(ml_tok[t] > max_ret_tok[t], ml_tok[t], max_ret_tok[t]),
+                same_mq, same_forest,
+            )
+            # 3: acquire_merge_queue
+            s3 = z3.And(
+                act[t] == 3, z3.Not(has_mq[t]),
+                t_phys[t + 1] == t_phys[t], gf[t + 1] == gf[t] + 1, sha[t + 1] == sha[t], tip[t + 1] == tip[t],
+                same_ml,
+                has_mq[t + 1], mq_cid[t + 1] == cid_u[t], mq_f[t + 1] == gf[t] + 1,
+                same_forest,
+            )
+            # 4: coupled_merge_commit
+            ct_guard = z3.Not(has_tp(t)) if enforce_child_taint_barrier else z3.BoolVal(True)
+            s4 = z3.And(
+                act[t] == 4, has_mq[t], has_ml[t], ml_own[t] == mq_cid[t],
+                ml_tok[t] > 0, ml_sha[t] == sha[t], nsha_u[t] > 0,
+                within_skew(t_phys[t], clk_u[t]), clk_u[t] < ml_exp[t] - 2 * delta,
+                par[t] != 2, par[t] != 3, z3.Not(pdir[t]), ct_guard,
+                t_phys[t + 1] == t_phys[t], gf[t + 1] == gf[t], sha[t + 1] == nsha_u[t], tip[t + 1] == tip[t] + 1,
+                has_ml[t + 1], ml_own[t + 1] == ml_own[t], ml_tok[t + 1] == ml_tok[t],
+                ml_acq[t + 1] == ml_acq[t], ml_exp[t + 1] == ml_exp[t], ml_sha[t + 1] == nsha_u[t],
+                max_ret_tok[t + 1] == max_ret_tok[t],
+                same_mq, same_forest,
+            )
+            # 5: claim_child
+            s5 = z3.And(
+                act[t] == 5, z3.Or(par[t] == 0, par[t] == 1), z3.Not(pdir[t]),
+                z3.Or(cidx_u[t] == 0, cidx_u[t] == 1),
+                z3.If(cidx_u[t] == 0, cm[t][0], cm[t][1]) == 0,
+                within_skew(t_phys[t], clk_u[t]), 2 * delta < ttl_u[t],
+                t_phys[t + 1] == t_phys[t], gf[t + 1] == gf[t] + 1, sha[t + 1] == sha[t], tip[t + 1] == tip[t],
+                same_ml, same_mq,
+                par[t + 1] == 1, pdir[t + 1] == pdir[t],
+                cm[t + 1][0] == z3.If(cidx_u[t] == 0, z3.IntVal(1), cm[t][0]),
+                cm[t + 1][1] == z3.If(cidx_u[t] == 1, z3.IntVal(1), cm[t][1]),
+                cexp[t + 1][0] == z3.If(cidx_u[t] == 0, clk_u[t] + ttl_u[t], cexp[t][0]),
+                cexp[t + 1][1] == z3.If(cidx_u[t] == 1, clk_u[t] + ttl_u[t], cexp[t][1]),
+            )
+            # 6: reap_child_stage_pending
+            s6 = z3.And(
+                act[t] == 6, par[t] != 3,
+                z3.Or(cidx_u[t] == 0, cidx_u[t] == 1),
+                z3.If(cidx_u[t] == 0, cm[t][0], cm[t][1]) == 1,
+                within_skew(t_phys[t], clk_u[t]),
+                z3.If(cidx_u[t] == 0, cexp[t][0], cexp[t][1]) <= clk_u[t],
+                t_phys[t + 1] == t_phys[t], gf[t + 1] == gf[t], sha[t + 1] == sha[t], tip[t + 1] == tip[t],
+                same_ml, same_mq,
+                par[t + 1] == par[t], pdir[t + 1] == pdir[t],
+                cm[t + 1][0] == z3.If(cidx_u[t] == 0, z3.IntVal(2), cm[t][0]),
+                cm[t + 1][1] == z3.If(cidx_u[t] == 1, z3.IntVal(2), cm[t][1]),
+                cexp[t + 1][0] == cexp[t][0], cexp[t + 1][1] == cexp[t][1],
+            )
+            # 7: admit_exclusive_drain
+            s7 = z3.And(
+                act[t] == 7, par[t] != 3, par[t] != 2, all_clean(t), z3.Not(pdir[t]),
+                t_phys[t + 1] == t_phys[t], gf[t + 1] == gf[t] + 1, sha[t + 1] == sha[t], tip[t + 1] == tip[t],
+                same_ml, same_mq,
+                par[t + 1] == 3, pdir[t + 1] == pdir[t],
+                cm[t + 1][0] == cm[t][0], cm[t + 1][1] == cm[t][1],
+                cexp[t + 1][0] == cexp[t][0], cexp[t + 1][1] == cexp[t][1],
+            )
+            cons.append(z3.Or(s0, s1, s2, s3, s4, s5, s6, s7))
+        return cons
+
+    cons_safe = build_product(enforce_child_taint_barrier=True)
+    clk_peer = z3.Int("a25_clk_peer")
+    violations: List[z3.BoolRef] = []
+    for t in range(BMC_K):
+        # 13a: inductive invariant + monotonicity
+        violations.extend([
+            z3.Not(prod_inv(t + 1)),
+            gf[t + 1] < gf[t],
+            t_phys[t + 1] < t_phys[t],
+            # 13b: simultaneous safe-stop commit and skewed peer expiry impossible
+            z3.And(
+                act[t] == 4,
+                within_skew(t_phys[t], clk_peer),
+                ml_exp[t] <= clk_peer,
+            ),
+            # 13c: child/parent taint blocks both merge tip advance and exclusive_drain
+            z3.And(
+                z3.Or(has_tp(t), par[t] == 2, pdir[t]),
+                z3.Or(tip[t + 1] != tip[t], par[t + 1] == 3),
+            ),
+        ])
+
+    s_safe = _new_solver()
+    s_safe.add(*cons_safe, z3.Or(*violations))
+    res_safe = _check(s_safe, "unsat", "Audit 25 safety")
+
+    # 4-step coupled witness: claim_manifest -> acquire_merge_queue -> coupled_merge_commit -> claim_child
+    s_wit = _new_solver()
+    s_wit.add(
+        *cons_safe,
+        delta == 500, r_cas == 2, t_phys[0] == 10000, gf[0] == 0, sha[0] == 100,
+        z3.Not(has_ml[0]), max_ret_tok[0] == 0, z3.Not(has_mq[0]), tip[0] == 0,
+        par[0] == 0, z3.Not(pdir[0]), cm[0][0] == 0, cm[0][1] == 0,
+        act[0] == 1, cid_u[0] == 1, clk_u[0] == 10000, ttl_u[0] == 10000,
+        act[1] == 3, cid_u[1] == 1,
+        act[2] == 4, clk_u[2] == 10000, nsha_u[2] == 101,
+        act[3] == 5, cidx_u[3] == 0, clk_u[3] == 10000, ttl_u[3] == 10000,
+        tip[4] == 1, sha[4] == 101, gf[4] == 3, par[4] == 1, cm[4][0] == 1,
+    )
+    res_wit = _check(s_wit, "sat", "Audit 25 witness")
+
+    # Guard removal (Thm 13d): (a) dropping child-taint barrier admits uncoupled merge commit while child is pending_taint,
+    # AND (b) +1 ns clock-skew breach allows peer expiry while owner is strictly inside safeStopThreshold.
+    cons_mut = build_product(enforce_child_taint_barrier=False)
+    b_tp, b_co, b_cp, b_exp = z3.Ints("a25m_tp a25m_co a25m_cp a25m_exp")
+    s_mut = _new_solver()
+    s_mut.add(
+        *cons_mut,
+        delta == 500, r_cas == 2, t_phys[0] == 10500, gf[0] == 3, sha[0] == 777,
+        has_ml[0], ml_own[0] == 1, ml_tok[0] == 2, ml_acq[0] == 10000, ml_exp[0] == 20000, ml_sha[0] == 777,
+        max_ret_tok[0] == 0, has_mq[0], mq_cid[0] == 1, mq_f[0] == 3, tip[0] == 10,
+        par[0] == 1, z3.Not(pdir[0]), cm[0][0] == 2, cm[0][1] == 0,
+        act[0] == 4, clk_u[0] == 10000, nsha_u[0] == 888,
+        tip[1] == 11,
+        # +1 ns skew breach witness
+        b_exp == 20000,
+        b_tp <= b_co + delta, b_co <= b_tp + delta,
+        b_co < b_exp - 2 * delta,
+        b_cp == b_tp + delta + 1,
+        b_exp <= b_cp,
+    )
+    res_mut = _check(s_mut, "sat", "Audit 25 guard-removal")
+
+    return {
+        "audit": "audit_25_thm13abcd_coupled_four_subsystem_product",
+        "theorems": [
+            "thm13a_coupled_four_subsystem_safety_invariance",
+            "thm13b_simultaneous_expiry_merge_skew_exclusion",
+            "thm13c_cross_subsystem_taint_blocks_merge_and_drain",
+            "thm13d_uncoupled_and_skew_violation_cex",
+        ],
+        "bmc_steps": BMC_K,
+        "safety_check": res_safe,
+        "witness_check": res_wit,
+        "guard_removal_cex": res_mut,
+        "ok": True,
+    }
+
+
+def audit_26_thm13e_writeahead_coupled_product() -> Dict[str, Any]:
+    """Mirror Theorem 13e & multi-resource/merge-queue skew-safe coupling via k=4 BMC."""
+    delta = z3.Int("a26_delta")
+    t_phys = [z3.Int(f"a26_tp_{t}") for t in range(BMC_K + 1)]
+    gf = [z3.Int(f"a26_gf_{t}") for t in range(BMC_K + 1)]
+    # Two distinct manifest resources (res 0 and res 1)
+    ml_has = [[z3.Bool(f"a26_mlh_{t}_{r}") for r in range(2)] for t in range(BMC_K + 1)]
+    ml_own = [[z3.Int(f"a26_mlo_{t}_{r}") for r in range(2)] for t in range(BMC_K + 1)]
+    ml_tok = [[z3.Int(f"a26_mlt_{t}_{r}") for r in range(2)] for t in range(BMC_K + 1)]
+    ml_exp = [[z3.Int(f"a26_mle_{t}_{r}") for r in range(2)] for t in range(BMC_K + 1)]
+    # Merge-queue lease with explicit expiry and safe-stop guard
+    mq_has = [z3.Bool(f"a26_mqh_{t}") for t in range(BMC_K + 1)]
+    mq_own = [z3.Int(f"a26_mqo_{t}") for t in range(BMC_K + 1)]
+    mq_exp = [z3.Int(f"a26_mqe_{t}") for t in range(BMC_K + 1)]
+    tip = [z3.Int(f"a26_tip_{t}") for t in range(BMC_K + 1)]
+    # Concrete single-key write-ahead NATS state projected via absWriteAheadToProduct
+    # wa_par: 0=cleanFree, 1=held, 2=exclusiveDrain, 3=taintedRecovery
+    wa_par = [z3.Int(f"a26_wpar_{t}") for t in range(BMC_K + 1)]
+    wa_h = [z3.Bool(f"a26_wh_{t}") for t in range(BMC_K + 1)]
+    wa_pt = [z3.Bool(f"a26_wpt_{t}") for t in range(BMC_K + 1)]
+    wa_tc = [z3.Bool(f"a26_wtc_{t}") for t in range(BMC_K + 1)]
+    act = [z3.Int(f"a26_act_{t}") for t in range(BMC_K)]
+    clk_u = [z3.Int(f"a26_clku_{t}") for t in range(BMC_K)]
+    ttl_u = [z3.Int(f"a26_ttlu_{t}") for t in range(BMC_K)]
+    cid_u = [z3.Int(f"a26_cidu_{t}") for t in range(BMC_K)]
+    rid_u = [z3.Int(f"a26_ridu_{t}") for t in range(BMC_K)]
+
+    def within_skew(tp: z3.ArithRef, clk: z3.ArithRef) -> z3.BoolRef:
+        return z3.And(tp <= clk + delta, clk <= tp + delta)
+
+    def abs_parent(t: int) -> z3.ArithRef:
+        # 0=clean_free, 1=shared_parent, 2=tainted_recovery, 3=exclusive_drain
+        return z3.If(
+            z3.Or(wa_pt[t], wa_tc[t]),
+            z3.IntVal(2),
+            z3.If(
+                wa_par[t] == 0,
+                z3.IntVal(0),
+                z3.If(wa_par[t] == 1, z3.IntVal(1), z3.If(wa_par[t] == 2, z3.IntVal(3), z3.IntVal(2))),
+            ),
+        )
+
+    def wa_inv(t: int) -> z3.BoolRef:
+        return z3.And(
+            wa_par[t] >= 0,
+            wa_par[t] <= 3,
+            z3.Implies(wa_par[t] == 2, z3.And(z3.Not(wa_h[t]), z3.Not(wa_pt[t]), z3.Not(wa_tc[t]))),
+            z3.Implies(wa_par[t] == 0, z3.And(z3.Not(wa_h[t]), z3.Not(wa_pt[t]), z3.Not(wa_tc[t]))),
+            z3.Implies(z3.And(wa_tc[t], z3.Not(wa_pt[t])), wa_par[t] == 3),
+        )
+
+    def build_coupled_wa(*, enforce_mq_safe_stop: bool) -> List[z3.BoolRef]:
+        cons: List[z3.BoolRef] = [
+            delta >= 1,
+            t_phys[0] >= 0,
+            gf[0] >= 0,
+            tip[0] >= 0,
+            wa_inv(0),
+            z3.Implies(ml_has[0][0], z3.And(ml_tok[0][0] > 0, ml_tok[0][0] <= gf[0])),
+            z3.Implies(ml_has[0][1], z3.And(ml_tok[0][1] > 0, ml_tok[0][1] <= gf[0])),
+        ]
+        for t in range(BMC_K):
+            same_ml = z3.And(
+                *[
+                    z3.And(
+                        ml_has[t + 1][r] == ml_has[t][r],
+                        ml_own[t + 1][r] == ml_own[t][r],
+                        ml_tok[t + 1][r] == ml_tok[t][r],
+                        ml_exp[t + 1][r] == ml_exp[t][r],
+                    )
+                    for r in range(2)
+                ]
+            )
+            same_mq = z3.And(
+                mq_has[t + 1] == mq_has[t],
+                mq_own[t + 1] == mq_own[t],
+                mq_exp[t + 1] == mq_exp[t],
+            )
+            same_wa = z3.And(
+                wa_par[t + 1] == wa_par[t],
+                wa_h[t + 1] == wa_h[t],
+                wa_pt[t + 1] == wa_pt[t],
+                wa_tc[t + 1] == wa_tc[t],
+            )
+            # 0: claim_manifest on resource rid in {0, 1}
+            s0 = z3.And(
+                act[t] == 0,
+                z3.Or(rid_u[t] == 0, rid_u[t] == 1),
+                z3.Not(z3.If(rid_u[t] == 0, ml_has[t][0], ml_has[t][1])),
+                within_skew(t_phys[t], clk_u[t]),
+                2 * delta < ttl_u[t],
+                t_phys[t + 1] == t_phys[t],
+                gf[t + 1] == gf[t] + 1,
+                tip[t + 1] == tip[t],
+                *[
+                    z3.And(
+                        ml_has[t + 1][r] == z3.If(rid_u[t] == r, z3.BoolVal(True), ml_has[t][r]),
+                        ml_own[t + 1][r] == z3.If(rid_u[t] == r, cid_u[t], ml_own[t][r]),
+                        ml_tok[t + 1][r] == z3.If(rid_u[t] == r, gf[t] + 1, ml_tok[t][r]),
+                        ml_exp[t + 1][r] == z3.If(rid_u[t] == r, clk_u[t] + ttl_u[t], ml_exp[t][r]),
+                    )
+                    for r in range(2)
+                ],
+                same_mq,
+                same_wa,
+            )
+            # 1: acquire_merge_queue with bounded TTL
+            s1 = z3.And(
+                act[t] == 1,
+                z3.Not(mq_has[t]),
+                within_skew(t_phys[t], clk_u[t]),
+                2 * delta < ttl_u[t],
+                t_phys[t + 1] == t_phys[t],
+                gf[t + 1] == gf[t] + 1,
+                tip[t + 1] == tip[t],
+                same_ml,
+                mq_has[t + 1],
+                mq_own[t + 1] == cid_u[t],
+                mq_exp[t + 1] == clk_u[t] + ttl_u[t],
+                same_wa,
+            )
+            # 2: coupled_merge_commit enforcing safeStopThreshold on merge_queue AND all owner manifests + WA taint barrier
+            mq_ss = (clk_u[t] < mq_exp[t] - 2 * delta) if enforce_mq_safe_stop else (clk_u[t] < mq_exp[t])
+            all_owner_ss = z3.And(
+                z3.Implies(z3.And(ml_has[t][0], ml_own[t][0] == mq_own[t]), clk_u[t] < ml_exp[t][0] - 2 * delta),
+                z3.Implies(z3.And(ml_has[t][1], ml_own[t][1] == mq_own[t]), clk_u[t] < ml_exp[t][1] - 2 * delta),
+            )
+            s2 = z3.And(
+                act[t] == 2,
+                mq_has[t],
+                ml_has[t][0],
+                ml_own[t][0] == mq_own[t],
+                within_skew(t_phys[t], clk_u[t]),
+                mq_ss,
+                all_owner_ss,
+                abs_parent(t) != 2,
+                abs_parent(t) != 3,
+                t_phys[t + 1] == t_phys[t],
+                gf[t + 1] == gf[t],
+                tip[t + 1] == tip[t] + 1,
+                same_ml,
+                same_mq,
+                same_wa,
+            )
+            # 3: write-ahead reserve_parent_held + insert_child_holder
+            s3 = z3.And(
+                act[t] == 3,
+                wa_par[t] == 0,
+                z3.Not(wa_h[t]),
+                z3.Not(wa_pt[t]),
+                z3.Not(wa_tc[t]),
+                t_phys[t + 1] == t_phys[t],
+                gf[t + 1] == gf[t] + 1,
+                tip[t + 1] == tip[t],
+                same_ml,
+                same_mq,
+                wa_par[t + 1] == 1,
+                wa_h[t + 1],
+                wa_pt[t + 1] == wa_pt[t],
+                wa_tc[t + 1] == wa_tc[t],
+            )
+            # 4: write-ahead stage_pending_taint
+            s4 = z3.And(
+                act[t] == 4,
+                wa_h[t],
+                wa_par[t] != 2,
+                z3.Not(wa_pt[t]),
+                t_phys[t + 1] == t_phys[t],
+                gf[t + 1] == gf[t],
+                tip[t + 1] == tip[t],
+                same_ml,
+                same_mq,
+                wa_par[t + 1] == wa_par[t],
+                wa_h[t + 1] == wa_h[t],
+                wa_pt[t + 1],
+                wa_tc[t + 1] == wa_tc[t],
+            )
+            # 5: write-ahead claim_drain
+            s5 = z3.And(
+                act[t] == 5,
+                wa_par[t] == 0,
+                z3.Not(wa_h[t]),
+                z3.Not(wa_pt[t]),
+                z3.Not(wa_tc[t]),
+                t_phys[t + 1] == t_phys[t],
+                gf[t + 1] == gf[t] + 1,
+                tip[t + 1] == tip[t],
+                same_ml,
+                same_mq,
+                wa_par[t + 1] == 2,
+                wa_h[t + 1] == wa_h[t],
+                wa_pt[t + 1] == wa_pt[t],
+                wa_tc[t + 1] == wa_tc[t],
+            )
+            cons.append(z3.Or(s0, s1, s2, s3, s4, s5))
+        return cons
+
+    cons_safe = build_coupled_wa(enforce_mq_safe_stop=True)
+    clk_peer = z3.Int("a26_clk_peer")
+    violations: List[z3.BoolRef] = []
+    for t in range(BMC_K):
+        violations.extend([
+            z3.Not(wa_inv(t + 1)),
+            # Pending/active WA taint forces abs_parent == tainted_recovery and blocks commit & drain
+            z3.And(z3.Or(wa_pt[t], wa_tc[t], wa_par[t] == 3), abs_parent(t) != 2),
+            z3.And(z3.Or(wa_pt[t], wa_tc[t], wa_par[t] == 3), z3.Or(tip[t + 1] != tip[t], abs_parent(t + 1) == 3)),
+            # Skewed peer cannot observe merge_queue_owner or any owner manifest expired during commit
+            z3.And(
+                act[t] == 2,
+                within_skew(t_phys[t], clk_peer),
+                z3.Or(
+                    mq_exp[t] <= clk_peer,
+                    z3.And(ml_has[t][0], ml_own[t][0] == mq_own[t], ml_exp[t][0] <= clk_peer),
+                    z3.And(ml_has[t][1], ml_own[t][1] == mq_own[t], ml_exp[t][1] <= clk_peer),
+                ),
+            ),
+        ])
+
+    s_safe = _new_solver()
+    s_safe.add(*cons_safe, z3.Or(*violations))
+    res_safe = _check(s_safe, "unsat", "Audit 26 safety")
+
+    # 4-step witness: claim res 0 -> claim res 1 -> acquire merge_queue -> coupled_merge_commit
+    s_wit = _new_solver()
+    s_wit.add(
+        *cons_safe,
+        delta == 500, t_phys[0] == 10000, gf[0] == 0, tip[0] == 0,
+        z3.Not(ml_has[0][0]), z3.Not(ml_has[0][1]), z3.Not(mq_has[0]),
+        wa_par[0] == 0, z3.Not(wa_h[0]), z3.Not(wa_pt[0]), z3.Not(wa_tc[0]),
+        act[0] == 0, rid_u[0] == 0, cid_u[0] == 1, clk_u[0] == 10000, ttl_u[0] == 10000,
+        act[1] == 0, rid_u[1] == 1, cid_u[1] == 2, clk_u[1] == 10000, ttl_u[1] == 10000,
+        act[2] == 1, cid_u[2] == 1, clk_u[2] == 10000, ttl_u[2] == 10000,
+        act[3] == 2, clk_u[3] == 10500,
+        ml_has[4][0], ml_has[4][1], ml_tok[4][0] == 1, ml_tok[4][1] == 2, tip[4] == 1,
+    )
+    res_wit = _check(s_wit, "sat", "Audit 26 witness")
+
+    # Guard removal: dropping safeStopThreshold on merge_queue_owner allows a skewed peer to observe
+    # mq_exp <= clk_peer simultaneously with an active merge commit.
+    cons_mut = build_coupled_wa(enforce_mq_safe_stop=False)
+    s_mut = _new_solver()
+    s_mut.add(
+        *cons_mut,
+        delta == 500, t_phys[0] == 19500, gf[0] == 2, tip[0] == 0,
+        ml_has[0][0], ml_own[0][0] == 1, ml_tok[0][0] == 1, ml_exp[0][0] == 30000,
+        z3.Not(ml_has[0][1]),
+        mq_has[0], mq_own[0] == 1, mq_exp[0] == 20000,
+        wa_par[0] == 0, z3.Not(wa_h[0]), z3.Not(wa_pt[0]), z3.Not(wa_tc[0]),
+        act[0] == 2, clk_u[0] == 19500,
+        within_skew(t_phys[0], clk_peer),
+        mq_exp[0] <= clk_peer,
+    )
+    res_mut = _check(s_mut, "sat", "Audit 26 guard-removal")
+
+    return {
+        "audit": "audit_26_thm13e_writeahead_coupled_product",
+        "theorems": ["thm13e_writeahead_nats_refines_coupled_product"],
+        "bmc_steps": BMC_K,
+        "safety_check": res_safe,
+        "witness_check": res_wit,
+        "guard_removal_cex": res_mut,
+        "ok": True,
+    }
+
+
+def audit_27_thm12d_finite_writer_cas_bound() -> Dict[str, Any]:
+    """Mirror Theorem 12d via k=4 BMC: constructive finite-writer progress & r_cas := N derivation."""
+    n_writers = z3.Int("a27_nwriters")
+    rem_w = [z3.Int(f"a27_remw_{t}") for t in range(BMC_K + 1)]
+    qlen = [z3.Int(f"a27_qlen_{t}") for t in range(BMC_K + 1)]
+    cseen = [z3.Int(f"a27_cseen_{t}") for t in range(BMC_K + 1)]
+    par = [z3.Int(f"a27_par_{t}") for t in range(BMC_K + 1)]
+    mat = [z3.Int(f"a27_mat_{t}") for t in range(BMC_K + 1)]
+    act = [z3.Int(f"a27_act_{t}") for t in range(BMC_K)]
+
+    def fw_inv(t: int) -> z3.BoolRef:
+        return z3.And(
+            rem_w[t] >= 0,
+            qlen[t] >= 0,
+            cseen[t] >= 0,
+            rem_w[t] + cseen[t] <= n_writers,
+            z3.Implies(qlen[t] > 0, par[t] != 3),
+            z3.Implies(mat[t] > 0, par[t] == 2),
+        )
+
+    def fw_rank(t: int) -> z3.ArithRef:
+        return qlen[t] + rem_w[t]
+
+    def build_fw_steps(*, block_new_writers: bool) -> List[z3.BoolRef]:
+        cons: List[z3.BoolRef] = [
+            n_writers >= 0,
+            n_writers <= 4,
+            par[0] >= 0,
+            par[0] <= 3,
+            mat[0] >= 0,
+            fw_inv(0),
+        ]
+        for t in range(BMC_K):
+            # 0: peer_writer_conflict (consumes 1 pre-admitted writer if block_new_writers=True)
+            s0 = z3.And(
+                act[t] == 0,
+                qlen[t] > 0,
+                rem_w[t] > 0 if block_new_writers else z3.BoolVal(True),
+                rem_w[t + 1] == (rem_w[t] - 1 if block_new_writers else rem_w[t]),
+                qlen[t + 1] == qlen[t],
+                cseen[t + 1] == cseen[t] + 1,
+                par[t + 1] == par[t],
+                mat[t + 1] == mat[t],
+            )
+            # 1: peer_writer_quiet_exit
+            s1 = z3.And(
+                act[t] == 1,
+                rem_w[t] > 0,
+                rem_w[t + 1] == rem_w[t] - 1,
+                qlen[t + 1] == qlen[t],
+                cseen[t + 1] == cseen[t],
+                par[t + 1] == par[t],
+                mat[t + 1] == mat[t],
+            )
+            # 2: reconciler_commit_head
+            s2 = z3.And(
+                act[t] == 2,
+                qlen[t] > 0,
+                rem_w[t + 1] == rem_w[t],
+                qlen[t + 1] == qlen[t] - 1,
+                cseen[t + 1] == cseen[t],
+                par[t + 1] == 2,
+                mat[t + 1] == mat[t] + 1,
+            )
+            cons.append(z3.Or(s0, s1, s2))
+        return cons
+
+    cons_safe = build_fw_steps(block_new_writers=True)
+    violations: List[z3.BoolRef] = []
+    for t in range(BMC_K):
+        violations.extend([
+            z3.Not(fw_inv(t + 1)),
+            cseen[t + 1] > n_writers,
+            z3.Not(fw_rank(t + 1) < fw_rank(t)),
+        ])
+
+    s_safe = _new_solver()
+    s_safe.add(*cons_safe, z3.Or(*violations))
+    res_safe = _check(s_safe, "unsat", "Audit 27 safety")
+
+    # 4-step convergence witness: N=2 pre-admitted writers, |Q|=2 -> empties in exactly 4 = |Q| + N steps
+    s_wit = _new_solver()
+    s_wit.add(
+        *cons_safe,
+        n_writers == 2, rem_w[0] == 2, qlen[0] == 2, cseen[0] == 0, par[0] == 1, mat[0] == 0,
+        act[0] == 0,
+        act[1] == 2,
+        act[2] == 0,
+        act[3] == 2,
+        qlen[4] == 0, rem_w[4] == 0, cseen[4] == 2, par[4] == 2, fw_rank(4) == 0,
+    )
+    res_wit = _check(s_wit, "sat", "Audit 27 witness")
+
+    # Guard removal: admitting unbounded peer writers breaks conflicts_seen <= N and prevents rank descent
+    cons_mut = build_fw_steps(block_new_writers=False)
+    s_mut = _new_solver()
+    s_mut.add(
+        *cons_mut,
+        n_writers == 2, rem_w[0] == 2, qlen[0] == 1, cseen[0] == 0, par[0] == 1, mat[0] == 0,
+        act[0] == 0, act[1] == 0, act[2] == 0, act[3] == 0,
+        cseen[4] > n_writers,
+        fw_rank(4) == fw_rank(0),
+    )
+    res_mut = _check(s_mut, "sat", "Audit 27 guard-removal")
+
+    return {
+        "audit": "audit_27_thm12d_finite_writer_cas_bound",
+        "theorems": ["thm12d_finite_writer_cas_bound"],
+        "bmc_steps": BMC_K,
+        "safety_check": res_safe,
+        "witness_check": res_wit,
+        "guard_removal_cex": res_mut,
+        "ok": True,
+    }
+
+
+def audit_28_thm10b_11e_prompt_lcp_and_self_audit() -> Dict[str, Any]:
+    """Mirror Theorems 10b & 11e: <= 2U prefix invalidation, 3*U*b_max tail bound, and selfAuditPrivacy soundness."""
+    # Part A (Thm 10b): T=4 boolean banner trace + unread-once delivery over 2 unique asks
+    flags = [z3.Bool(f"a28_fl_{t}") for t in range(BMC_K)]
+    prev_fl = [z3.BoolVal(False)] + flags[:-1]
+    inv_cnt = z3.Sum(*[z3.If(prev_fl[t] != flags[t], z3.IntVal(1), z3.IntVal(0)) for t in range(BMC_K)])
+    u_cnt = z3.Sum(*[z3.If(flags[t], z3.IntVal(1), z3.IntVal(0)) for t in range(BMC_K)])
+
+    b_max, per_ask = z3.Ints("a28_bmax a28_pask")
+    seen = [[z3.Bool(f"a28_seen_{t}_{u}") for u in range(2)] for t in range(BMC_K + 1)]
+    req = [[z3.Bool(f"a28_req_{t}_{u}") for u in range(2)] for t in range(BMC_K)]
+    emitted = [[z3.Bool(f"a28_emit_{t}_{u}") for u in range(2)] for t in range(BMC_K)]
+
+    tail_cons_safe: List[z3.BoolRef] = [
+        b_max >= 0,
+        per_ask >= 0,
+        per_ask <= 3 * b_max,
+        z3.Not(seen[0][0]),
+        z3.Not(seen[0][1]),
+    ]
+    for t in range(BMC_K):
+        for u in range(2):
+            tail_cons_safe.append(emitted[t][u] == z3.And(req[t][u], z3.Not(seen[t][u])))
+            tail_cons_safe.append(seen[t + 1][u] == z3.Or(seen[t][u], req[t][u]))
+    total_tail_bytes = z3.Sum(
+        *[z3.If(emitted[t][u], per_ask, z3.IntVal(0)) for t in range(BMC_K) for u in range(2)]
+    )
+
+    # Part B (Thm 11e): selfAuditPrivacy soundness over copied_source_bytes and secret occurrence flags
+    copied_bytes = z3.Int("a28_cbytes")
+    sec_occurs = [z3.Bool(f"a28_sec_{i}") for i in range(3)]
+    self_audit_ok = z3.And(copied_bytes == 0, z3.Not(sec_occurs[0]), z3.Not(sec_occurs[1]), z3.Not(sec_occurs[2]))
+
+    s_safe = _new_solver()
+    s_safe.add(
+        *tail_cons_safe,
+        copied_bytes >= 0,
+        z3.Or(
+            inv_cnt > 2 * u_cnt,
+            total_tail_bytes > 3 * 2 * b_max,
+            z3.And(self_audit_ok, z3.Or(copied_bytes > 0, sec_occurs[0], sec_occurs[1], sec_occurs[2])),
+        ),
+    )
+    res_safe = _check(s_safe, "unsat", "Audit 28 safety")
+
+    # Witness: 1 transient unread ask turn (<= 2 invalidations < 4 turns), unread-once delivery, self-audit pass
+    s_wit = _new_solver()
+    s_wit.add(
+        *tail_cons_safe,
+        z3.Not(flags[0]), flags[1], z3.Not(flags[2]), z3.Not(flags[3]),
+        inv_cnt == 2, u_cnt == 1, inv_cnt < BMC_K,
+        b_max == 128, per_ask == 128,
+        req[0][0], z3.Not(req[0][1]),
+        req[1][0], req[1][1],
+        req[2][0], req[2][1],
+        z3.Not(req[3][0]), z3.Not(req[3][1]),
+        total_tail_bytes == 256,
+        total_tail_bytes <= 3 * 2 * b_max,
+        copied_bytes == 0,
+        z3.Not(sec_occurs[0]), z3.Not(sec_occurs[1]), z3.Not(sec_occurs[2]),
+        self_audit_ok,
+    )
+    res_wit = _check(s_wit, "sat", "Audit 28 witness")
+
+    # Guard removal: (a) dropping unread-once deduplication breaks T-independent tail bound 3*unique_asks*b_max,
+    # AND (b) dropping secret-substring scan lets a leaked secret pass selfAuditPrivacy.
+    emitted_nodup = [[req[t][u] for u in range(2)] for t in range(BMC_K)]
+    bytes_nodup = z3.Sum(*[z3.If(emitted_nodup[t][u], per_ask, z3.IntVal(0)) for t in range(BMC_K) for u in range(2)])
+    audit_no_sec_scan = (copied_bytes == 0)
+    s_mut = _new_solver()
+    s_mut.add(
+        b_max == 100, per_ask == 300,
+        *[z3.And(req[t][0], req[t][1]) for t in range(BMC_K)],
+        bytes_nodup > 3 * 2 * b_max,
+        copied_bytes == 0,
+        sec_occurs[0],
+        audit_no_sec_scan,
+    )
+    res_mut = _check(s_mut, "sat", "Audit 28 guard-removal")
+
+    return {
+        "audit": "audit_28_thm10b_11e_prompt_lcp_and_self_audit",
+        "theorems": [
+            "thm10b_prefix_cache_and_tail_bound",
+            "thm11e_delimited_release_and_self_audit_sound",
+        ],
+        "bmc_steps": BMC_K,
+        "safety_check": res_safe,
+        "witness_check": res_wit,
+        "guard_removal_cex": res_mut,
+        "ok": True,
+    }
+
+
+def audit_29_thm14_trace_monitor_soundness() -> Dict[str, Any]:
+    """Mirror Theorem 14 via k=4 BMC: trace monitor soundness/completeness vs. guard-removed trace acceptance."""
+    # Simplified faithful projection of ProductState tracked by checkProductInv / checkProductStep
+    # par: 0=clean_free, 1=shared_parent, 2=tainted_recovery, 3=exclusive_drain
+    # cm:  0=clean_free, 1=held, 2=pending_taint, 3=tainted_recovery
+    par = [z3.Int(f"a29_par_{t}") for t in range(BMC_K + 1)]
+    pdir = [z3.Bool(f"a29_pdir_{t}") for t in range(BMC_K + 1)]
+    cm = [z3.Int(f"a29_cm_{t}") for t in range(BMC_K + 1)]
+    tip = [z3.Int(f"a29_tip_{t}") for t in range(BMC_K + 1)]
+    sha = [z3.Int(f"a29_sha_{t}") for t in range(BMC_K + 1)]
+    # Actions: 0=claim_child, 1=dirty_stage_pending, 2=reconcile_pending, 3=coupled_merge_commit, 4=admit_drain
+    act = [z3.Int(f"a29_act_{t}") for t in range(BMC_K)]
+    nsha = [z3.Int(f"a29_nsha_{t}") for t in range(BMC_K)]
+
+    def inv_ok(t: int) -> z3.BoolRef:
+        return z3.And(
+            sha[t] > 0,
+            par[t] >= 0, par[t] <= 3,
+            cm[t] >= 0, cm[t] <= 3,
+            z3.Implies(par[t] == 3, z3.And(cm[t] == 0, z3.Not(pdir[t]))),
+            (par[t] == 2) == pdir[t],
+            z3.Implies(z3.Or(cm[t] == 2, cm[t] == 3), par[t] != 3),
+            z3.Implies(cm[t] == 1, par[t] != 3),
+            z3.Implies(par[t] == 0, z3.And(cm[t] == 0, z3.Not(pdir[t]))),
+        )
+
+    def step_checked(t: int, *, enforce_commit_taint_check: bool) -> z3.BoolRef:
+        s0 = z3.And(
+            act[t] == 0,
+            z3.Or(par[t] == 0, par[t] == 1),
+            z3.Not(pdir[t]),
+            cm[t] == 0,
+            par[t + 1] == 1, pdir[t + 1] == pdir[t], cm[t + 1] == 1, tip[t + 1] == tip[t], sha[t + 1] == sha[t],
+        )
+        s1 = z3.And(
+            act[t] == 1,
+            par[t] != 3, cm[t] == 1,
+            par[t + 1] == par[t], pdir[t + 1] == pdir[t], cm[t + 1] == 2, tip[t + 1] == tip[t], sha[t + 1] == sha[t],
+        )
+        s2 = z3.And(
+            act[t] == 2,
+            par[t] != 3, cm[t] == 2,
+            par[t + 1] == 2, pdir[t + 1], cm[t + 1] == 3, tip[t + 1] == tip[t], sha[t + 1] == sha[t],
+        )
+        ct_ok = z3.And(cm[t] != 2, cm[t] != 3) if enforce_commit_taint_check else z3.BoolVal(True)
+        s3 = z3.And(
+            act[t] == 3,
+            nsha[t] > 0,
+            par[t] != 2, par[t] != 3, z3.Not(pdir[t]), ct_ok,
+            par[t + 1] == par[t], pdir[t + 1] == pdir[t], cm[t + 1] == cm[t],
+            tip[t + 1] == tip[t] + 1, sha[t + 1] == nsha[t],
+        )
+        s4 = z3.And(
+            act[t] == 4,
+            par[t] != 3, par[t] != 2, cm[t] == 0, z3.Not(pdir[t]),
+            par[t + 1] == 3, pdir[t + 1] == pdir[t], cm[t + 1] == cm[t], tip[t + 1] == tip[t], sha[t + 1] == sha[t],
+        )
+        return z3.Or(s0, s1, s2, s3, s4)
+
+    trace_valid = z3.And(inv_ok(0), *[step_checked(t, enforce_commit_taint_check=True) for t in range(BMC_K)])
+    violations = [
+        z3.Not(inv_ok(t + 1)) for t in range(BMC_K)
+    ] + [
+        z3.And(act[t] == 3, z3.Or(cm[t] == 2, cm[t] == 3, par[t] == 2, par[t] == 3))
+        for t in range(BMC_K)
+    ]
+
+    s_safe = _new_solver()
+    s_safe.add(trace_valid, z3.Or(*violations))
+    res_safe = _check(s_safe, "unsat", "Audit 29 safety")
+
+    # 4-step valid trace accepted by checkProductTrace: commit -> claim_child -> dirty_stage_pending -> reconcile_pending
+    s_wit = _new_solver()
+    s_wit.add(
+        trace_valid,
+        sha[0] == 100, tip[0] == 0, par[0] == 0, z3.Not(pdir[0]), cm[0] == 0,
+        act[0] == 3, nsha[0] == 101,
+        act[1] == 0,
+        act[2] == 1,
+        act[3] == 2,
+        tip[4] == 1, sha[4] == 101, par[4] == 2, pdir[4], cm[4] == 3, inv_ok(4),
+    )
+    res_wit = _check(s_wit, "sat", "Audit 29 witness")
+
+    # Guard removal: omitting child-taint check in checkProductStep accepts a merge commit while cm == pending_taint
+    trace_mut = z3.And(inv_ok(0), *[step_checked(t, enforce_commit_taint_check=False) for t in range(BMC_K)])
+    s_mut = _new_solver()
+    s_mut.add(
+        trace_mut,
+        sha[0] == 100, tip[0] == 0, par[0] == 0, z3.Not(pdir[0]), cm[0] == 0,
+        act[0] == 0,
+        act[1] == 1,
+        act[2] == 3, nsha[2] == 101,
+        act[3] == 2,
+        cm[2] == 2,
+        tip[3] == 1,
+    )
+    res_mut = _check(s_mut, "sat", "Audit 29 guard-removal")
+
+    return {
+        "audit": "audit_29_thm14_trace_monitor_soundness",
+        "theorems": ["thm14_trace_monitor_sound_and_complete"],
+        "bmc_steps": BMC_K,
+        "safety_check": res_safe,
+        "witness_check": res_wit,
+        "guard_removal_cex": res_mut,
+        "ok": True,
+    }
+
+
 def run_all_audits() -> Dict[str, Any]:
     global _QUERY_COUNTER
     _QUERY_COUNTER = 0
@@ -2250,6 +3750,16 @@ def run_all_audits() -> Dict[str, Any]:
         audit_17_thm2b_in_tx_occ_fenced_release(),
         audit_18_thm9b_concurrent_mailbox_atomic(),
         audit_19_thm11cd_bundle_ni_triage_forest(),
+        audit_20_thm2cd_clock_skew_and_ttl_ns_quantization(),
+        audit_21_thm6c_nonangelic_forest_drain_liveness(),
+        audit_22_thm6d_hung_child_impossibility(),
+        audit_23_thm12b_writeahead_pending_taint_and_parent_clear(),
+        audit_24_thm12c_bounded_cas_reconciliation_and_livelock(),
+        audit_25_thm13abcd_coupled_four_subsystem_product(),
+        audit_26_thm13e_writeahead_coupled_product(),
+        audit_27_thm12d_finite_writer_cas_bound(),
+        audit_28_thm10b_11e_prompt_lcp_and_self_audit(),
+        audit_29_thm14_trace_monitor_soundness(),
     ]
     all_passed = all(
         bool(a["ok"])
@@ -2263,7 +3773,7 @@ def run_all_audits() -> Dict[str, Any]:
         for a in audits
     )
     query_count = _QUERY_COUNTER
-    ok = all_passed and all_non_vacuous and len(audits) == 19 and query_count == 57
+    ok = all_passed and all_non_vacuous and len(audits) == 29 and query_count == 87
     return {
         "ok": ok,
         "all_passed": all_passed,
@@ -2295,7 +3805,7 @@ def _atomic_write_lf(out_p: Path, text: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Run ConvMeshSpec 19-audit tri-query Z3 SMT and k=4 BMC cross-checks."
+        description="Run ConvMeshSpec 29-audit tri-query Z3 SMT and k=4 BMC cross-checks."
     )
     parser.add_argument("--no-write", action="store_true", help="Do not write JSON report to disk.")
     parser.add_argument("--out", default=str(DEFAULT_REPORT), help="Output JSON report path.")
@@ -2305,8 +3815,8 @@ def main() -> int:
     _require(report["ok"], "One or more Z3 audits failed")
     _require(report["all_passed"], "Not all Z3 audits passed")
     _require(report["all_non_vacuous"], "One or more Z3 audits were vacuous")
-    _require(report["audit_count"] == 19, f"Expected 19 audits, got {report['audit_count']}")
-    _require(report["query_count"] == 57, f"Expected 57 solver queries, got {report['query_count']}")
+    _require(report["audit_count"] == 29, f"Expected 29 audits, got {report['audit_count']}")
+    _require(report["query_count"] == 87, f"Expected 87 solver queries, got {report['query_count']}")
     _require(report["k_step_bmc_depth"] == 4, f"Expected k_step_bmc_depth=4, got {report['k_step_bmc_depth']}")
 
     rendered = json.dumps(report, indent=2, allow_nan=False) + "\n"

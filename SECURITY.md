@@ -3,9 +3,9 @@
 ## Scope
 
 `ConvMeshFormal` hosts the zero-Mathlib Lean 4 (`v4.30.0`) formal specification
-(`ConvMeshSpec`), Z3 dual-query cross-checks, benchmark diagnostics, static
-proof blueprint, and companion manuscript for
-[`conv-mesh`](https://github.com/Camila-L-Johnson/ConvMesh).
+(`ConvMeshSpec` `v1.3.0`), 25 tri-query Z3 cross-checks, benchmark diagnostics,
+static proof blueprint, and companion manuscript for
+[`conv-mesh`](https://github.com/Camila-L-Johnson/ConvMesh) (`v1.2.2`).
 
 ## Trust & Verification Boundary
 
@@ -14,8 +14,8 @@ proof blueprint, and companion manuscript for
   operate strictly on local repository files with zero network egress.
 - **No Unaudited Axioms:** `ConvMeshSpec/AxiomCheck.lean` fails closed on any
   custom axiom, `sorry`, `opaque`, `native_decide`, or unlisted primary
-  declaration (gated by 7 automated hostile-injection tests in
-  `scripts/run_axiom_negative_tests.py`).
+  declaration (gated by 9 automated hostile-injection tests plus a
+  `claim_drain` mutation-kill check in `scripts/run_axiom_negative_tests.py`).
 - **Two-Tier Trust Pinning:** Theorem 11a (`MailboxCacheAndTrust.lean`) models
   the SHA-256 repository trust boundary; Theorem 11b models zero-code
   diagnostic scrubbing (`conv-mesh-diag/v1`).

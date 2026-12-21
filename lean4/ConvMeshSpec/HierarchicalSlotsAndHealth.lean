@@ -639,4 +639,537 @@ theorem thm6b_hierarchical_wait_queue_bounded_drain_liveness
   | clear_taint _ _ _ _ =>
     exact Nat.zero_le _
 
+/-! ### Arbitrary-Cardinality Non-Angelic Forest Drain Liveness & Hung-Child Impossibility -/
+
+/-- Parent slot mode for arbitrary-width forest drain and coupled product composition. -/
+inductive ParentMode where
+  | clean_free
+  | shared_parent
+  | tainted_recovery
+  | exclusive_drain
+  deriving DecidableEq, Repr
+
+/-- Arbitrary-width depth-1 child slot mode with per-child bounded CAS conflict counter (`rem_cas`). -/
+inductive ChildMode where
+  | clean_free
+  | held (expires_ns : Nat)
+  | pending_taint (rem_cas : Nat)
+  | tainted_recovery
+  deriving DecidableEq, Repr
+
+/-- Arbitrary-cardinality depth-1 slot forest state for non-angelic drain liveness. -/
+structure DrainForestState where
+  r_cas : Nat
+  clock_ns : Nat
+  parent : ParentMode
+  parent_direct_taint : Bool
+  children : List ChildMode
+  deriving DecidableEq, Repr
+
+def childWeight (r_cas : Nat) : ChildMode → Nat
+  | .clean_free => 0
+  | .tainted_recovery => 1
+  | .pending_taint rem => 3 + rem
+  | .held _ => 4 + r_cas
+
+def forestChildrenWeight (r_cas : Nat) : List ChildMode → Nat
+  | [] => 0
+  | c :: cs => childWeight r_cas c + forestChildrenWeight r_cas cs
+
+def AllClean (cs : List ChildMode) : Prop :=
+  ∀ c ∈ cs, c = ChildMode.clean_free
+
+def ChildrenCasBounded (r_cas : Nat) (cs : List ChildMode) : Prop :=
+  ∀ rem, ChildMode.pending_taint rem ∈ cs → rem ≤ r_cas
+
+def HasHeld (cs : List ChildMode) : Prop :=
+  ∃ exp, ChildMode.held exp ∈ cs
+
+def HasTaintedOrPending (cs : List ChildMode) : Prop :=
+  (ChildMode.tainted_recovery ∈ cs) ∨ (∃ rem, ChildMode.pending_taint rem ∈ cs)
+
+def ForestSafeInv (st : DrainForestState) : Prop :=
+  (st.parent = .exclusive_drain → AllClean st.children ∧ st.parent_direct_taint = false) ∧
+  (st.parent = .tainted_recovery → st.parent_direct_taint = true) ∧
+  ChildrenCasBounded st.r_cas st.children ∧
+  (HasTaintedOrPending st.children → st.parent ≠ .exclusive_drain) ∧
+  (HasHeld st.children → st.parent ≠ .exclusive_drain)
+
+/-- Well-founded drain ranking function (`<= (r_cas + 4) * children.length + 2`). -/
+def drainRank (st : DrainForestState) : Nat :=
+  forestChildrenWeight st.r_cas st.children +
+  (if st.parent_direct_taint then 1 else 0) +
+  (if st.parent = .exclusive_drain then 0 else 1)
+
+def setAt (cs : List ChildMode) (idx : Nat) (val : ChildMode) : List ChildMode :=
+  match cs, idx with
+  | [], _ => []
+  | _ :: tl, 0 => val :: tl
+  | hd :: tl, n + 1 => hd :: setAt tl n val
+
+theorem mem_setAt_cases {cs : List ChildMode} {idx : Nat} {val x : ChildMode}
+    (h : x ∈ setAt cs idx val) :
+    x = val ∨ x ∈ cs := by
+  induction cs generalizing idx with
+  | nil => simp [setAt] at h
+  | cons hd tl ih =>
+    cases idx with
+    | zero =>
+      simp [setAt] at h
+      rcases h with rfl | ht
+      · exact Or.inl rfl
+      · exact Or.inr (List.mem_cons_of_mem hd ht)
+    | succ n =>
+      simp [setAt] at h
+      rcases h with rfl | ht
+      · exact Or.inr List.mem_cons_self
+      · rcases ih ht with rfl | h_in
+        · exact Or.inl rfl
+        · exact Or.inr (List.mem_cons_of_mem hd h_in)
+
+private theorem weight_setAt_drop {r_cas d : Nat} {cs : List ChildMode} {idx : Nat}
+    {old new_v : ChildMode}
+    (h_get : cs[idx]? = some old)
+    (h_drop : childWeight r_cas new_v + d ≤ childWeight r_cas old) :
+    forestChildrenWeight r_cas (setAt cs idx new_v) + d ≤ forestChildrenWeight r_cas cs := by
+  induction cs generalizing idx with
+  | nil => simp at h_get
+  | cons hd tl ih =>
+    cases idx with
+    | zero =>
+      simp at h_get
+      subst h_get
+      simp [setAt, forestChildrenWeight]
+      omega
+    | succ n =>
+      simp at h_get
+      simp [setAt, forestChildrenWeight]
+      have hsub := ih h_get
+      omega
+
+private theorem weight_setAt_lt {r_cas : Nat} {cs : List ChildMode} {idx : Nat} {old new_v : ChildMode}
+    (h_get : cs[idx]? = some old)
+    (h_lt : childWeight r_cas new_v < childWeight r_cas old) :
+    forestChildrenWeight r_cas (setAt cs idx new_v) < forestChildrenWeight r_cas cs := by
+  have hd := weight_setAt_drop (r_cas := r_cas) (d := 1) (new_v := new_v) h_get (by omega)
+  omega
+
+private theorem getElem?_setAt_ne {cs : List ChildMode} {i j : Nat} {val : ChildMode}
+    (hne : i ≠ j) :
+    (setAt cs i val)[j]? = cs[j]? := by
+  induction cs generalizing i j with
+  | nil => simp [setAt]
+  | cons hd tl ih =>
+    cases i with
+    | zero =>
+      cases j with
+      | zero => exact False.elim (hne rfl)
+      | succ m => simp [setAt]
+    | succ n =>
+      cases j with
+      | zero => simp [setAt]
+      | succ m =>
+        simp [setAt]
+        exact ih (by omega)
+
+/-- Non-angelic safe drain progress relation (mandatory TTL expiry + per-child bounded CAS + parent taint barrier). -/
+inductive FairDrainStep : DrainForestState → DrainForestState → Prop where
+  | reap_expired_child (st : DrainForestState) (idx exp : Nat)
+      (h_not_drain : st.parent ≠ .exclusive_drain)
+      (h_get : st.children[idx]? = some (.held exp))
+      (h_expired : exp ≤ st.clock_ns) :
+      FairDrainStep st { st with children := setAt st.children idx (.pending_taint st.r_cas) }
+  | reconcile_cas_conflict (st : DrainForestState) (idx rem : Nat)
+      (h_not_drain : st.parent ≠ .exclusive_drain)
+      (h_get : st.children[idx]? = some (.pending_taint rem))
+      (h_pos : 0 < rem) :
+      FairDrainStep st { st with children := setAt st.children idx (.pending_taint (rem - 1)) }
+  | reconcile_pending_child (st : DrainForestState) (idx rem : Nat)
+      (h_not_drain : st.parent ≠ .exclusive_drain)
+      (h_get : st.children[idx]? = some (.pending_taint rem)) :
+      FairDrainStep st {
+        st with
+        parent := .tainted_recovery
+        parent_direct_taint := true
+        children := setAt st.children idx .tainted_recovery
+      }
+  | recover_tainted_child (st : DrainForestState) (idx : Nat)
+      (h_not_drain : st.parent ≠ .exclusive_drain)
+      (h_get : st.children[idx]? = some .tainted_recovery) :
+      FairDrainStep st { st with children := setAt st.children idx .clean_free }
+  | clear_parent_taint (st : DrainForestState)
+      (h_not_drain : st.parent ≠ .exclusive_drain)
+      (h_direct : st.parent_direct_taint = true)
+      (h_all_clean : AllClean st.children) :
+      FairDrainStep st { st with parent := .clean_free, parent_direct_taint := false }
+  | admit_exclusive_drain (st : DrainForestState)
+      (h_not_drain : st.parent ≠ .exclusive_drain)
+      (h_not_tainted : st.parent ≠ .tainted_recovery)
+      (h_all_clean : AllClean st.children)
+      (h_no_direct : st.parent_direct_taint = false) :
+      FairDrainStep st { st with parent := .exclusive_drain }
+
+inductive FairDrainRun : Nat → DrainForestState → DrainForestState → Prop where
+  | refl (st : DrainForestState) : FairDrainRun 0 st st
+  | step {k : Nat} {s0 s1 s2 : DrainForestState} :
+      FairDrainStep s0 s1 → FairDrainRun k s1 s2 → FairDrainRun (k + 1) s0 s2
+
+private theorem fair_drain_step_safe_and_rank
+    (st st' : DrainForestState) (h_inv : ForestSafeInv st) (h_step : FairDrainStep st st') :
+    ForestSafeInv st' ∧ drainRank st' < drainRank st := by
+  rcases h_inv with ⟨_, h_tr_dir, h_cas_b, _, _⟩
+  cases h_step with
+  | reap_expired_child idx exp h_nd h_get _ =>
+    have h_cb' : ChildrenCasBounded st.r_cas (setAt st.children idx (.pending_taint st.r_cas)) := by
+      intro rem hm
+      rcases mem_setAt_cases hm with heq | hin
+      · cases heq; exact Nat.le_refl _
+      · exact h_cas_b rem hin
+    refine ⟨⟨fun h => False.elim (h_nd h), h_tr_dir, h_cb', fun _ => h_nd, fun _ => h_nd⟩, ?_⟩
+    unfold drainRank; dsimp
+    have hw := weight_setAt_lt (r_cas := st.r_cas) (new_v := .pending_taint st.r_cas) h_get (by simp [childWeight])
+    omega
+  | reconcile_cas_conflict idx rem h_nd h_get h_pos =>
+    have h_rem_le : rem ≤ st.r_cas := h_cas_b rem (List.mem_of_getElem? h_get)
+    have h_cb' : ChildrenCasBounded st.r_cas (setAt st.children idx (.pending_taint (rem - 1))) := by
+      intro r2 hm
+      rcases mem_setAt_cases hm with heq | hin
+      · cases heq; omega
+      · exact h_cas_b r2 hin
+    refine ⟨⟨fun h => False.elim (h_nd h), h_tr_dir, h_cb', fun _ => h_nd, fun _ => h_nd⟩, ?_⟩
+    unfold drainRank; dsimp
+    have hw := weight_setAt_lt (r_cas := st.r_cas) (new_v := .pending_taint (rem - 1)) h_get (by simp [childWeight]; omega)
+    omega
+  | reconcile_pending_child idx rem h_nd h_get =>
+    have h_tr_nd : ParentMode.tainted_recovery ≠ .exclusive_drain := by decide
+    have h_cb' : ChildrenCasBounded st.r_cas (setAt st.children idx .tainted_recovery) := by
+      intro r2 hm
+      rcases mem_setAt_cases hm with heq | hin
+      · cases heq
+      · exact h_cas_b r2 hin
+    refine ⟨⟨fun h => False.elim (h_tr_nd h), fun _ => rfl, h_cb', fun _ => h_tr_nd, fun _ => h_tr_nd⟩, ?_⟩
+    unfold drainRank; dsimp
+    have hw := weight_setAt_drop (r_cas := st.r_cas) (d := 2) (new_v := .tainted_recovery) h_get (by simp [childWeight])
+    simp [h_nd]
+    cases st.parent_direct_taint <;> simp <;> omega
+  | recover_tainted_child idx h_nd h_get =>
+    have h_cb' : ChildrenCasBounded st.r_cas (setAt st.children idx .clean_free) := by
+      intro r2 hm
+      rcases mem_setAt_cases hm with heq | hin
+      · cases heq
+      · exact h_cas_b r2 hin
+    refine ⟨⟨fun h => False.elim (h_nd h), h_tr_dir, h_cb', fun _ => h_nd, fun _ => h_nd⟩, ?_⟩
+    unfold drainRank; dsimp
+    have hw := weight_setAt_lt (r_cas := st.r_cas) (new_v := .clean_free) h_get (by simp [childWeight])
+    omega
+  | clear_parent_taint h_nd h_direct _ =>
+    have h_cf_nd : ParentMode.clean_free ≠ .exclusive_drain := by decide
+    refine ⟨⟨fun h => False.elim (h_cf_nd h), (fun h => by cases h), h_cas_b, fun _ => h_cf_nd, fun _ => h_cf_nd⟩, ?_⟩
+    unfold drainRank; dsimp; simp [h_nd, h_direct]
+  | admit_exclusive_drain h_nd _ h_all_clean h_no_direct =>
+    constructor
+    · refine ⟨fun _ => ⟨h_all_clean, h_no_direct⟩, (fun h => by cases h), h_cas_b, ?_, ?_⟩
+      · intro htp
+        rcases htp with ht | ⟨rem, hp⟩
+        · exact False.elim (by have hc := h_all_clean _ ht; cases hc)
+        · exact False.elim (by have hc := h_all_clean _ hp; cases hc)
+      · intro hh
+        rcases hh with ⟨exp, hmem⟩
+        exact False.elim (by have hc := h_all_clean _ hmem; cases hc)
+    · unfold drainRank; dsimp; simp [h_nd]
+
+private theorem fair_drain_run_length_bounded {k : Nat} {s0 s1 : DrainForestState}
+    (h_run : FairDrainRun k s0 s1) (h_inv : ForestSafeInv s0) :
+    k ≤ drainRank s0 ∧ ForestSafeInv s1 := by
+  induction h_run with
+  | refl _ => exact ⟨Nat.zero_le _, h_inv⟩
+  | step hs _ ih =>
+    have h1 := fair_drain_step_safe_and_rank _ _ h_inv hs
+    have h2 := ih h1.1
+    exact ⟨by omega, h2.2⟩
+
+private theorem find_nonclean_idx (cs : List ChildMode) :
+    AllClean cs ∨ ∃ (idx : Nat) (c : ChildMode), cs[idx]? = some c ∧ c ≠ ChildMode.clean_free := by
+  induction cs with
+  | nil => exact Or.inl (fun _ h => by cases h)
+  | cons hd tl ih =>
+    cases hd with
+    | clean_free =>
+      rcases ih with h_all | ⟨idx, c, h_get, h_ne⟩
+      · exact Or.inl (fun x hx => by
+          rcases List.mem_cons.mp hx with rfl | h_in
+          · rfl
+          · exact h_all x h_in)
+      · exact Or.inr ⟨idx + 1, c, h_get, h_ne⟩
+    | held exp => exact Or.inr ⟨0, ChildMode.held exp, rfl, by intro h; cases h⟩
+    | pending_taint rem => exact Or.inr ⟨0, ChildMode.pending_taint rem, rfl, by intro h; cases h⟩
+    | tainted_recovery => exact Or.inr ⟨0, ChildMode.tainted_recovery, rfl, by decide⟩
+
+private theorem drain_reaches_exclusive_by_rank :
+    ∀ (bound : Nat) (st : DrainForestState),
+      drainRank st ≤ bound →
+      ForestSafeInv st →
+      (∀ exp, ChildMode.held exp ∈ st.children → exp ≤ st.clock_ns) →
+      ∃ k ≤ bound, ∃ st_end : DrainForestState,
+        FairDrainRun k st st_end ∧
+        ForestSafeInv st_end ∧
+        st_end.parent = .exclusive_drain := by
+  intro bound
+  induction bound with
+  | zero =>
+    intro st h_le h_inv _
+    have h_is_drain : st.parent = .exclusive_drain := by
+      unfold drainRank at h_le
+      by_cases hp : st.parent = .exclusive_drain
+      · exact hp
+      · simp [hp] at h_le
+    exact ⟨0, Nat.le_refl 0, st, FairDrainRun.refl st, h_inv, h_is_drain⟩
+  | succ b ih =>
+    intro st h_le h_inv h_all_exp
+    by_cases hp : st.parent = .exclusive_drain
+    · exact ⟨0, Nat.zero_le _, st, FairDrainRun.refl st, h_inv, hp⟩
+    · rcases find_nonclean_idx st.children with h_clean | ⟨idx, c, h_get, h_ne⟩
+      · by_cases h_dir : st.parent_direct_taint = true
+        · have h_step := FairDrainStep.clear_parent_taint st hp h_dir h_clean
+          have h_res := fair_drain_step_safe_and_rank _ _ h_inv h_step
+          rcases ih _ (by omega) h_res.1 h_all_exp with ⟨k, hk, st_end, hrun, hinv_e, hpar_e⟩
+          exact ⟨k + 1, by omega, st_end, FairDrainRun.step h_step hrun, hinv_e, hpar_e⟩
+        · have h_dir_f : st.parent_direct_taint = false := by
+            cases hdt : st.parent_direct_taint
+            · rfl
+            · exact False.elim (h_dir hdt)
+          have h_not_tainted : st.parent ≠ .tainted_recovery := by
+            intro ht; have hd := h_inv.2.1 ht; rw [h_dir_f] at hd; cases hd
+          have h_step := FairDrainStep.admit_exclusive_drain st hp h_not_tainted h_clean h_dir_f
+          have h_res := fair_drain_step_safe_and_rank _ _ h_inv h_step
+          exact ⟨1, by omega, _, FairDrainRun.step h_step (FairDrainRun.refl _), h_res.1, rfl⟩
+      · cases c with
+        | clean_free => exact False.elim (h_ne rfl)
+        | held exp =>
+          have h_le_clk : exp ≤ st.clock_ns := h_all_exp exp (List.mem_of_getElem? h_get)
+          have h_step := FairDrainStep.reap_expired_child st idx exp hp h_get h_le_clk
+          have h_res := fair_drain_step_safe_and_rank _ _ h_inv h_step
+          have h_exp' : ∀ e2, ChildMode.held e2 ∈ setAt st.children idx (.pending_taint st.r_cas) → e2 ≤ st.clock_ns := by
+            intro e2 hm2; rcases mem_setAt_cases hm2 with heq | hin
+            · cases heq
+            · exact h_all_exp e2 hin
+          rcases ih _ (by omega) h_res.1 h_exp' with ⟨k, hk, st_end, hrun, hinv_e, hpar_e⟩
+          exact ⟨k + 1, by omega, st_end, FairDrainRun.step h_step hrun, hinv_e, hpar_e⟩
+        | pending_taint rem =>
+          by_cases hpos : 0 < rem
+          · have h_step := FairDrainStep.reconcile_cas_conflict st idx rem hp h_get hpos
+            have h_res := fair_drain_step_safe_and_rank _ _ h_inv h_step
+            have h_exp' : ∀ e2, ChildMode.held e2 ∈ setAt st.children idx (.pending_taint (rem - 1)) → e2 ≤ st.clock_ns := by
+              intro e2 hm2; rcases mem_setAt_cases hm2 with heq | hin
+              · cases heq
+              · exact h_all_exp e2 hin
+            rcases ih _ (by omega) h_res.1 h_exp' with ⟨k, hk, st_end, hrun, hinv_e, hpar_e⟩
+            exact ⟨k + 1, by omega, st_end, FairDrainRun.step h_step hrun, hinv_e, hpar_e⟩
+          · have h_step := FairDrainStep.reconcile_pending_child st idx rem hp h_get
+            have h_res := fair_drain_step_safe_and_rank _ _ h_inv h_step
+            have h_exp' : ∀ e2, ChildMode.held e2 ∈ setAt st.children idx .tainted_recovery → e2 ≤ st.clock_ns := by
+              intro e2 hm2; rcases mem_setAt_cases hm2 with heq | hin
+              · cases heq
+              · exact h_all_exp e2 hin
+            rcases ih _ (by omega) h_res.1 h_exp' with ⟨k, hk, st_end, hrun, hinv_e, hpar_e⟩
+            exact ⟨k + 1, by omega, st_end, FairDrainRun.step h_step hrun, hinv_e, hpar_e⟩
+        | tainted_recovery =>
+          have h_step := FairDrainStep.recover_tainted_child st idx hp h_get
+          have h_res := fair_drain_step_safe_and_rank _ _ h_inv h_step
+          have h_exp' : ∀ e2, ChildMode.held e2 ∈ setAt st.children idx .clean_free → e2 ≤ st.clock_ns := by
+            intro e2 hm2; rcases mem_setAt_cases hm2 with heq | hin
+            · cases heq
+            · exact h_all_exp e2 hin
+          rcases ih _ (by omega) h_res.1 h_exp' with ⟨k, hk, st_end, hrun, hinv_e, hpar_e⟩
+          exact ⟨k + 1, by omega, st_end, FairDrainRun.step h_step hrun, hinv_e, hpar_e⟩
+
+private theorem fair_drain_run_preserves_expired {k : Nat} {s0 s1 : DrainForestState}
+    (h_run : FairDrainRun k s0 s1)
+    (h_exp : ∀ exp, ChildMode.held exp ∈ s0.children → exp ≤ s0.clock_ns) :
+    ∀ exp, ChildMode.held exp ∈ s1.children → exp ≤ s1.clock_ns := by
+  induction h_run with
+  | refl _ => exact h_exp
+  | step hs _ ih =>
+    apply ih
+    intro exp hm
+    cases hs with
+    | reap_expired_child _ _ _ _ _ =>
+      rcases mem_setAt_cases hm with heq | hin
+      · cases heq
+      · exact h_exp exp hin
+    | reconcile_cas_conflict _ _ _ _ _ =>
+      rcases mem_setAt_cases hm with heq | hin
+      · cases heq
+      · exact h_exp exp hin
+    | reconcile_pending_child _ _ _ _ =>
+      rcases mem_setAt_cases hm with heq | hin
+      · cases heq
+      · exact h_exp exp hin
+    | recover_tainted_child _ _ _ =>
+      rcases mem_setAt_cases hm with heq | hin
+      · cases heq
+      · exact h_exp exp hin
+    | clear_parent_taint _ _ _ => exact h_exp exp hm
+    | admit_exclusive_drain _ _ _ _ => exact h_exp exp hm
+
+private theorem fair_drain_terminal_is_exclusive
+    (st : DrainForestState) (h_inv : ForestSafeInv st)
+    (h_exp : ∀ exp, ChildMode.held exp ∈ st.children → exp ≤ st.clock_ns)
+    (h_term : ∀ st'', ¬ FairDrainStep st st'') :
+    st.parent = .exclusive_drain := by
+  by_cases hp : st.parent = .exclusive_drain
+  · exact hp
+  · rcases find_nonclean_idx st.children with h_clean | ⟨idx, c, h_get, h_ne⟩
+    · by_cases h_dir : st.parent_direct_taint = true
+      · exact False.elim (h_term _ (FairDrainStep.clear_parent_taint st hp h_dir h_clean))
+      · have h_dir_f : st.parent_direct_taint = false := by
+          cases hdt : st.parent_direct_taint
+          · rfl
+          · exact False.elim (h_dir hdt)
+        have h_nt : st.parent ≠ .tainted_recovery := by
+          intro ht; have hd := h_inv.2.1 ht; rw [h_dir_f] at hd; cases hd
+        exact False.elim (h_term _ (FairDrainStep.admit_exclusive_drain st hp h_nt h_clean h_dir_f))
+    · cases c with
+      | clean_free => exact False.elim (h_ne rfl)
+      | held exp =>
+        exact False.elim (h_term _ (FairDrainStep.reap_expired_child st idx exp hp h_get
+          (h_exp exp (List.mem_of_getElem? h_get))))
+      | pending_taint rem =>
+        exact False.elim (h_term _ (FairDrainStep.reconcile_pending_child st idx rem hp h_get))
+      | tainted_recovery =>
+        exact False.elim (h_term _ (FairDrainStep.recover_tainted_child st idx hp h_get))
+
+/--
+Theorem 6c (Non-Angelic Arbitrary-Forest Drain Liveness under TTL Expiry & Bounded CAS):
+Across an arbitrary-width child forest `st.children : List ChildMode` with per-child CAS budget `r_cas`:
+1. Every `FairDrainStep` preserves `ForestSafeInv` and strictly decreases `drainRank`.
+2. Universal termination: no fair run from `st` exceeds `drainRank st` steps.
+3. Universal non-angelic terminal soundness: every maximal (deadlock-terminal) fair run from `st`
+   ends at `st_end.parent = .exclusive_drain` (zero premature deadlocks).
+4. Constructive bounded convergence to `parent = .exclusive_drain` in `<= drainRank st` steps
+   once held children satisfy TTL expiry `exp <= st.clock_ns`.
+-/
+theorem thm6c_nonangelic_forest_drain_liveness
+    (st : DrainForestState)
+    (h_inv : ForestSafeInv st)
+    (h_all_expired : ∀ exp, ChildMode.held exp ∈ st.children → exp ≤ st.clock_ns) :
+    (∀ st', FairDrainStep st st' → ForestSafeInv st' ∧ drainRank st' < drainRank st) ∧
+    (∀ k st', FairDrainRun k st st' → k ≤ drainRank st ∧ ForestSafeInv st') ∧
+    (∀ k st_end, FairDrainRun k st st_end → (∀ st'', ¬ FairDrainStep st_end st'') →
+      st_end.parent = .exclusive_drain) ∧
+    (∃ k ≤ drainRank st, ∃ st_end : DrainForestState,
+      FairDrainRun k st st_end ∧
+      ForestSafeInv st_end ∧
+      st_end.parent = .exclusive_drain) := by
+  exact ⟨
+    fun st' hst => fair_drain_step_safe_and_rank st st' h_inv hst,
+    fun _ _ hrun => fair_drain_run_length_bounded hrun h_inv,
+    fun _ st_end hrun hterm =>
+      fair_drain_terminal_is_exclusive st_end
+        (fair_drain_run_length_bounded hrun h_inv).2
+        (fair_drain_run_preserves_expired hrun h_all_expired)
+        hterm,
+    drain_reaches_exclusive_by_rank (drainRank st) st (Nat.le_refl _) h_inv h_all_expired
+  ⟩
+
+/-- Peer-active hung-child transition relation: all healthy peer children `j != hung_idx` make full progress while `hung_idx` stays frozen. -/
+inductive HungChildPeerStep (hung_idx : Nat) : DrainForestState → DrainForestState → Prop where
+  | noop_wait (st : DrainForestState) : HungChildPeerStep hung_idx st st
+  | peer_reap (st : DrainForestState) (idx exp : Nat)
+      (h_ne_hung : idx ≠ hung_idx)
+      (h_nd : st.parent ≠ .exclusive_drain)
+      (h_get : st.children[idx]? = some (.held exp))
+      (h_exp : exp ≤ st.clock_ns) :
+      HungChildPeerStep hung_idx st { st with children := setAt st.children idx (.pending_taint st.r_cas) }
+  | peer_reconcile (st : DrainForestState) (idx rem : Nat)
+      (h_ne_hung : idx ≠ hung_idx)
+      (h_nd : st.parent ≠ .exclusive_drain)
+      (h_get : st.children[idx]? = some (.pending_taint rem)) :
+      HungChildPeerStep hung_idx st {
+        st with
+        parent := .tainted_recovery
+        parent_direct_taint := true
+        children := setAt st.children idx .tainted_recovery
+      }
+  | peer_recover (st : DrainForestState) (idx : Nat)
+      (h_ne_hung : idx ≠ hung_idx)
+      (h_nd : st.parent ≠ .exclusive_drain)
+      (h_get : st.children[idx]? = some .tainted_recovery) :
+      HungChildPeerStep hung_idx st { st with children := setAt st.children idx .clean_free }
+  | admit_if_clean (st : DrainForestState)
+      (h_not_tainted : st.parent ≠ .tainted_recovery)
+      (h_all_clean : AllClean st.children)
+      (h_no_direct : st.parent_direct_taint = false) :
+      HungChildPeerStep hung_idx st { st with parent := .exclusive_drain }
+
+inductive HungChildPeerStar (hung_idx : Nat) : DrainForestState → DrainForestState → Prop where
+  | refl (st : DrainForestState) : HungChildPeerStar hung_idx st st
+  | step {a b c : DrainForestState} :
+      HungChildPeerStep hung_idx a b → HungChildPeerStar hung_idx b c → HungChildPeerStar hung_idx a c
+
+private theorem hung_peer_blocks_drain {hung_idx : Nat} {a b : DrainForestState}
+    (h_star : HungChildPeerStar hung_idx a b)
+    (h_inv : ForestSafeInv a)
+    (h_hung : ∃ c, a.children[hung_idx]? = some c ∧ c ≠ ChildMode.clean_free) :
+    b.parent ≠ .exclusive_drain := by
+  induction h_star with
+  | refl st =>
+    intro h_dr
+    rcases h_inv.1 h_dr with ⟨h_all, _⟩
+    rcases h_hung with ⟨c, hget, hne⟩
+    exact hne (h_all c (List.mem_of_getElem? hget))
+  | @step s0 _ _ hs _ ih =>
+    rcases h_hung with ⟨c, hget, hne⟩
+    cases hs with
+    | noop_wait => exact ih h_inv ⟨c, hget, hne⟩
+    | peer_reap idx exp h_ne h_nd h_g _ =>
+      have hget' : (setAt s0.children idx (.pending_taint s0.r_cas))[hung_idx]? = some c := by
+        rw [getElem?_setAt_ne h_ne]; exact hget
+      have h_cb' : ChildrenCasBounded s0.r_cas (setAt s0.children idx (.pending_taint s0.r_cas)) := by
+        intro r hm; rcases mem_setAt_cases hm with heq | hin
+        · cases heq; exact Nat.le_refl _
+        · exact h_inv.2.2.1 r hin
+      exact ih ⟨fun h => False.elim (h_nd h), h_inv.2.1, h_cb', fun _ => h_nd, fun _ => h_nd⟩ ⟨c, hget', hne⟩
+    | peer_reconcile idx rem h_ne _ _ =>
+      have hget' : (setAt s0.children idx .tainted_recovery)[hung_idx]? = some c := by
+        rw [getElem?_setAt_ne h_ne]; exact hget
+      have h_tr_nd : ParentMode.tainted_recovery ≠ .exclusive_drain := by decide
+      have h_cb' : ChildrenCasBounded s0.r_cas (setAt s0.children idx .tainted_recovery) := by
+        intro r hm; rcases mem_setAt_cases hm with heq | hin
+        · cases heq
+        · exact h_inv.2.2.1 r hin
+      exact ih ⟨fun h => False.elim (h_tr_nd h), fun _ => rfl, h_cb', fun _ => h_tr_nd, fun _ => h_tr_nd⟩ ⟨c, hget', hne⟩
+    | peer_recover idx h_ne h_nd _ =>
+      have hget' : (setAt s0.children idx .clean_free)[hung_idx]? = some c := by
+        rw [getElem?_setAt_ne h_ne]; exact hget
+      have h_cb' : ChildrenCasBounded s0.r_cas (setAt s0.children idx .clean_free) := by
+        intro r hm; rcases mem_setAt_cases hm with heq | hin
+        · cases heq
+        · exact h_inv.2.2.1 r hin
+      exact ih ⟨fun h => False.elim (h_nd h), h_inv.2.1, h_cb', fun _ => h_nd, fun _ => h_nd⟩ ⟨c, hget', hne⟩
+    | admit_if_clean _ h_all _ =>
+      exact False.elim (hne (h_all c (List.mem_of_getElem? hget)))
+
+/--
+Theorem 6d (Peer-Active Hung-Child & Unreconciled-Taint Drain Impossibility):
+Even when every healthy peer child `j != hung_idx` makes full progress, a persistently
+held, pending-taint, or tainted-recovery child at `hung_idx` renders `.exclusive_drain`
+unreachable across all multi-step traces `HungChildPeerStar hung_idx st0 st'`.
+-/
+theorem thm6d_hung_child_impossibility
+    (st0 : DrainForestState) (hung_idx : Nat)
+    (h_inv0 : ForestSafeInv st0) :
+    ((∃ exp, st0.children[hung_idx]? = some (.held exp)) →
+      ∀ st', HungChildPeerStar hung_idx st0 st' → st'.parent ≠ .exclusive_drain) ∧
+    (((∃ rem, st0.children[hung_idx]? = some (.pending_taint rem)) ∨
+      st0.children[hung_idx]? = some .tainted_recovery) →
+      ∀ st', HungChildPeerStar hung_idx st0 st' → st'.parent ≠ .exclusive_drain) := by
+  constructor
+  · rintro ⟨exp, hget⟩ st' hstar
+    exact hung_peer_blocks_drain hstar h_inv0 ⟨.held exp, hget, by intro h; cases h⟩
+  · intro htp st' hstar
+    rcases htp with ⟨rem, hp⟩ | ht
+    · exact hung_peer_blocks_drain hstar h_inv0 ⟨.pending_taint rem, hp, by intro h; cases h⟩
+    · exact hung_peer_blocks_drain hstar h_inv0 ⟨.tainted_recovery, ht, by decide⟩
+
 end ConvMeshSpec

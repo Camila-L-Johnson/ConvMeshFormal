@@ -2,12 +2,12 @@
 """
 scripts/run_axiom_negative_tests.py
 ===================================
-Automated 8-vector hostile-injection negative test suite for
+Automated 9-vector hostile-injection negative test suite for
 `lean4/ConvMeshSpec/AxiomCheck.lean` plus a Lean 4 mutation-kill check
 verifying that `drainAdmitted st = true` is load-bearing in
 `TreeStep.claim_drain` (`HierarchicalSlotsAndHealth.lean`).
 
-Feeds 8 distinct hostile Lean 4 snippets spliced cleanly at root scope right
+Feeds 9 distinct hostile Lean 4 snippets spliced cleanly at root scope right
 before `#verify_standard_axioms` into `lake env lean -DwarningAsError=true --stdin`
 and requires EVERY hostile injection to fail elaboration with the exact
 expected `AUDIT FAILED:` diagnostic (never a syntax error).

@@ -527,4 +527,173 @@ theorem thm3_live_pid_release_protection
     rw [h_eq, h_p, h_guard]
     simp [Bool.and_eq_true, decide_eq_true_eq, and_assoc]
 
+/-! ### Bounded Clock-Skew Mutual Exclusion & Exact-Nanosecond TTL Quantization -/
+
+/-- Bounded multi-node clock skew: `|clk - t_phys| <= delta_clk` over `Nat`. -/
+def ClockWithinSkew (t_phys clk delta_clk : Nat) : Prop :=
+  t_phys ≤ clk + delta_clk ∧ clk ≤ t_phys + delta_clk
+
+/-- Local-clock safe-stop threshold guarding against `2 * delta_clk` peer skew. -/
+def safeStopThreshold (expires_ns delta_clk : Nat) : Nat :=
+  expires_ns - 2 * delta_clk
+
+/-- Floor-quantized integer nanosecond lease TTL rejecting sub-nanosecond inputs fail-closed (`none`). -/
+def quantizeTtlNs (ttl_num denom : Nat) : Option Nat :=
+  let q := ttl_num / denom
+  if q = 0 then none else some q
+
+/--
+Theorem 2c (Bounded Clock-Skew Safe Mutual Exclusion & Overlap Sharpness):
+1. Whenever `2 * delta_clk < ttl_ns`, the owner enjoys a strictly positive safe window
+   `acq_A < safeStopThreshold (acq_A + ttl_ns) delta_clk`, and whenever any skewed peer
+   observes `expires_ns <= clk_B`, the owner already observes `safe_stop_A <= clk_A`
+   (zero simultaneous dual-owner overlap).
+2. Sharpness: for any `1 <= delta_clk` and `1 <= ttl_ns`, unguarded local-clock use
+   (`clk_A < expires_ns`) admits dual-owner overlap (`clk_A < expires_ns <= clk_B` with
+   `clk_B = clk_A + 2 * delta_clk`), and whenever `ttl_ns <= 2 * delta_clk` immediate
+   overlap occurs right at `clk_A = acq_A`.
+-/
+theorem thm2c_clock_skew_safe_mutual_exclusion
+    (acq_A ttl_ns delta_clk : Nat)
+    (h_delta_pos : 1 ≤ delta_clk)
+    (h_ttl_pos : 1 ≤ ttl_ns) :
+    let expires_ns := acq_A + ttl_ns
+    let safe_stop_A := safeStopThreshold expires_ns delta_clk
+    (2 * delta_clk < ttl_ns →
+      (acq_A < safe_stop_A) ∧
+      (∀ t_phys clk_A clk_B : Nat,
+        ClockWithinSkew t_phys clk_A delta_clk →
+        ClockWithinSkew t_phys clk_B delta_clk →
+        expires_ns ≤ clk_B →
+        safe_stop_A ≤ clk_A ∧ ¬(clk_A < safe_stop_A))) ∧
+    (∃ t_phys clk_A clk_B : Nat,
+      ClockWithinSkew t_phys clk_A delta_clk ∧
+      ClockWithinSkew t_phys clk_B delta_clk ∧
+      acq_A ≤ clk_A ∧
+      clk_A < expires_ns ∧
+      expires_ns ≤ clk_B ∧
+      clk_B = clk_A + 2 * delta_clk) ∧
+    (ttl_ns ≤ 2 * delta_clk →
+      ∃ t_phys clk_A clk_B : Nat,
+        ClockWithinSkew t_phys clk_A delta_clk ∧
+        ClockWithinSkew t_phys clk_B delta_clk ∧
+        clk_A = acq_A ∧
+        clk_A < expires_ns ∧
+        expires_ns ≤ clk_B) := by
+  intro expires_ns safe_stop_A
+  refine ⟨?_, ?_, ?_⟩
+  · intro h_ttl_skew
+    constructor
+    · dsimp [safe_stop_A, safeStopThreshold, expires_ns]; omega
+    · intro t_phys clk_A clk_B hA hB hB_exp
+      rcases hA with ⟨hA1, hA2⟩
+      rcases hB with ⟨hB1, hB2⟩
+      dsimp [safe_stop_A, safeStopThreshold, expires_ns] at *
+      have h_ge : acq_A + ttl_ns - 2 * delta_clk ≤ clk_A := by omega
+      exact ⟨h_ge, by omega⟩
+  · by_cases hge : 2 * delta_clk ≤ ttl_ns
+    · let t_phys := expires_ns - delta_clk
+      let clk_A := expires_ns - 2 * delta_clk
+      let clk_B := expires_ns
+      refine ⟨t_phys, clk_A, clk_B, ?_, ?_, ?_, ?_, Nat.le_refl _, ?_⟩
+      · unfold ClockWithinSkew; dsimp [t_phys, clk_A, expires_ns]; omega
+      · unfold ClockWithinSkew; dsimp [t_phys, clk_B, expires_ns]; omega
+      · dsimp [clk_A, expires_ns]; omega
+      · dsimp [clk_A, expires_ns]; omega
+      · dsimp [clk_A, clk_B, expires_ns]; omega
+    · let t2 := acq_A + delta_clk
+      refine ⟨t2, acq_A, acq_A + 2 * delta_clk, ?_, ?_, Nat.le_refl _, ?_, ?_, ?_⟩
+      · unfold ClockWithinSkew; dsimp [t2]; omega
+      · unfold ClockWithinSkew; dsimp [t2]; omega
+      · dsimp [expires_ns]; omega
+      · dsimp [expires_ns]; omega
+      · omega
+  · intro h_small_ttl
+    let t_phys := acq_A + delta_clk
+    let clk_A := acq_A
+    let clk_B := acq_A + 2 * delta_clk
+    refine ⟨t_phys, clk_A, clk_B, ?_, ?_, rfl, ?_, ?_⟩
+    · unfold ClockWithinSkew; dsimp [t_phys, clk_A]; omega
+    · unfold ClockWithinSkew; dsimp [t_phys, clk_B]; omega
+    · dsimp [clk_A, expires_ns]; omega
+    · dsimp [clk_B, expires_ns]; omega
+
+/--
+Theorem 2d (Heartbeat Renewal Liveness & Exact-Nanosecond TTL Quantization Bounds):
+1. Under `P_hb + L_rpc + 2 * delta_clk < ttl_ns`, any heartbeat renewal completing by
+   `clk_A <= acq_A + P_hb + L_rpc` finishes strictly before any peer observes expiry (`clk_B < expires_ns`).
+2. At exact equality `ttl_eq = P_hb + L_rpc + 2 * delta_clk`, a valid skewed peer can prematurely reap.
+3. Integer floor quantization `quantizeTtlNs` collapses any rational in `[K, K + 1)` onto `some K`
+   and rejects sub-nanosecond inputs fail-closed as `none` (matching `INVALID_TTL` in `conv-mesh` v1.2.2),
+   while enforcing `P_hb + L_rpc + 2 * delta_clk < min_ttl_ns` certifies both skew mutual exclusion
+   and heartbeat renewal liveness on every admitted quantized TTL `q_ns >= min_ttl_ns`.
+-/
+theorem thm2d_heartbeat_liveness_and_ttl_ns_quantization
+    (acq_A ttl_ns P_hb L_rpc delta_clk min_ttl_ns : Nat)
+    (h_hb_strict : P_hb + L_rpc + 2 * delta_clk < ttl_ns)
+    (h_min_liveness_floor : P_hb + L_rpc + 2 * delta_clk < min_ttl_ns) :
+    let expires_ns := acq_A + ttl_ns
+    (∀ t_phys clk_A clk_B : Nat,
+      ClockWithinSkew t_phys clk_A delta_clk →
+      ClockWithinSkew t_phys clk_B delta_clk →
+      clk_A ≤ acq_A + P_hb + L_rpc →
+      clk_B < expires_ns) ∧
+    (∀ ttl_eq : Nat, ttl_eq = P_hb + L_rpc + 2 * delta_clk →
+      ∃ t_phys clk_A clk_B : Nat,
+        ClockWithinSkew t_phys clk_A delta_clk ∧
+        ClockWithinSkew t_phys clk_B delta_clk ∧
+        clk_A = acq_A + P_hb + L_rpc ∧
+        acq_A + ttl_eq ≤ clk_B) ∧
+    (∀ K ttl_num denom : Nat, 1 ≤ K → 0 < denom →
+      K * denom ≤ ttl_num → ttl_num < (K + 1) * denom →
+      quantizeTtlNs ttl_num denom = some K) ∧
+    (∀ ttl_num denom : Nat, 0 < ttl_num → ttl_num < denom →
+      quantizeTtlNs ttl_num denom = none) ∧
+    (∀ q_ns : Nat, min_ttl_ns ≤ q_ns →
+      2 * delta_clk < q_ns ∧ P_hb + L_rpc + 2 * delta_clk < q_ns) := by
+  intro expires_ns
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro t_phys clk_A clk_B hA hB hA_le
+    rcases hA with ⟨hA1, hA2⟩
+    rcases hB with ⟨hB1, hB2⟩
+    dsimp [expires_ns]
+    omega
+  · intro ttl_eq h_eq
+    let clk_A := acq_A + P_hb + L_rpc
+    let t_phys := clk_A + delta_clk
+    let clk_B := clk_A + 2 * delta_clk
+    refine ⟨t_phys, clk_A, clk_B, ?_, ?_, rfl, ?_⟩
+    · unfold ClockWithinSkew; dsimp [t_phys, clk_A]; omega
+    · unfold ClockWithinSkew; dsimp [t_phys, clk_B, clk_A]; omega
+    · dsimp [clk_B, clk_A]; omega
+  · intro K ttl_num denom hK hden hgt hlt
+    have hdm : denom * (ttl_num / denom) + ttl_num % denom = ttl_num := Nat.div_add_mod ttl_num denom
+    have hmod : ttl_num % denom < denom := Nat.mod_lt ttl_num hden
+    have hq_ge : K ≤ ttl_num / denom := by
+      by_cases hltq : ttl_num / denom < K
+      · have hle1 : (ttl_num / denom + 1) * denom ≤ K * denom :=
+          Nat.mul_le_mul_right denom (by omega)
+        have hmul_comm : (ttl_num / denom) * denom = denom * (ttl_num / denom) := Nat.mul_comm _ _
+        have hadd_mul : (ttl_num / denom + 1) * denom = (ttl_num / denom) * denom + denom := by
+          rw [Nat.add_mul]; simp
+        omega
+      · omega
+    have hq_lt : ttl_num / denom < K + 1 := by
+      by_cases hge1 : K + 1 ≤ ttl_num / denom
+      · have hle2 : (K + 1) * denom ≤ (ttl_num / denom) * denom :=
+          Nat.mul_le_mul_right denom hge1
+        have hmul_comm : (ttl_num / denom) * denom = denom * (ttl_num / denom) := Nat.mul_comm _ _
+        omega
+      · omega
+    have hdiv_eq : ttl_num / denom = K := by omega
+    have hK_ne : K ≠ 0 := by omega
+    unfold quantizeTtlNs
+    simp [hdiv_eq, hK_ne]
+  · intro ttl_num denom _ h_lt
+    have h_div : ttl_num / denom = 0 := Nat.div_eq_of_lt h_lt
+    unfold quantizeTtlNs
+    simp [h_div]
+  · intro q_ns hq
+    exact ⟨by omega, by omega⟩
+
 end ConvMeshSpec

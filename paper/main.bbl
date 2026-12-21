@@ -1,9 +1,17 @@
-\begin{thebibliography}{38}
+\begin{thebibliography}{43}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
   \providecommand{\doi}[1]{doi: #1}\else
   \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Aun et~al.(2026)Aun, Alhartomi, Tan, Nadeem, Salh, Karuppayah, and
+  Tan]{yichiet2026signed}
+Yichiet Aun, Mohammed~A. Alhartomi, Jing~Jie Tan, Waqas Nadeem, Adeb Salh,
+  Shankar Karuppayah, and Sin~Chee Tan.
+\newblock Signed, sealed, leaked: Trust beyond signature for {MCP} toolchains.
+\newblock arXiv:2611.06585 [cs.CR], 2026.
+\newblock URL \url{https://arxiv.org/abs/2611.06585}.
 
 \bibitem[Barbaste et~al.(2026)Barbaste, Darrigol, Vu, and
   Wiltberger]{barbaste2026harness}
@@ -116,6 +124,13 @@ Sirui Hong, Mingchen Zhuge, Jiaqi Chen, Xiawu Zheng, Yuheng Cheng, Ceyao Zhang,
 \newblock arXiv:2308.00352 [cs.AI], 2023.
 \newblock URL \url{https://arxiv.org/abs/2308.00352}.
 
+\bibitem[Huang(2026)]{huang2026atm}
+Eagl Huang.
+\newblock {ATM}: {CID}-brokered pre-write admission for multi-agent code
+  co-synthesis.
+\newblock arXiv:2607.00041 [cs.SE], 2026.
+\newblock URL \url{https://arxiv.org/abs/2607.00041}.
+
 \bibitem[Jimenez et~al.(2023)Jimenez, Yang, Wettig, Yao, Pei, Press, and
   Narasimhan]{jimenez2023swebench}
 Carlos~E. Jimenez, John Yang, Alexander Wettig, Shunyu Yao, Kexin Pei, Ofir
@@ -124,11 +139,25 @@ Carlos~E. Jimenez, John Yang, Alexander Wettig, Shunyu Yao, Kexin Pei, Ofir
 \newblock arXiv:2310.06770 [cs.CL], 2023.
 \newblock URL \url{https://arxiv.org/abs/2310.06770}.
 
-\bibitem[Khan(2026)]{khan2026sbus}
+\bibitem[Johnson(2026)]{johnson2026selfbounding}
+Camila~L. Johnson.
+\newblock Self-bounding fail-closed adaptive conformal inference as a
+  token-bucket weakly-hard control barrier generator.
+\newblock Companion formalization (v1.1.0, Apache-2.0) and manuscript, 2026.
+\newblock URL \url{https://github.com/Camila-L-Johnson/SelfBoundingACICBF}.
+
+\bibitem[Khan(2026{\natexlab{a}})]{khan2026concurrency}
+Sajjad Khan.
+\newblock Verified detection and prevention of concurrency anomalies in
+  multi-agent large language model systems.
+\newblock arXiv:2606.17182 [cs.LG], 2026{\natexlab{a}}.
+\newblock URL \url{https://arxiv.org/abs/2606.17182}.
+
+\bibitem[Khan(2026{\natexlab{b}})]{khan2026sbus}
 Sajjad Khan.
 \newblock {S-Bus}: Automatic read-set reconstruction for multi-agent {LLM}
   state coordination.
-\newblock arXiv:2605.17076 [cs.LG], 2026.
+\newblock arXiv:2605.17076 [cs.LG], 2026{\natexlab{b}}.
 \newblock URL \url{https://arxiv.org/abs/2605.17076}.
 
 \bibitem[Kung and Robinson(1981)]{kung1981occ}
@@ -154,13 +183,6 @@ Leslie Lamport.
 \newblock \emph{Communications of the ACM}, 21\penalty0 (7):\penalty0 558--565,
   1978.
 \newblock \doi{10.1145/359545.359563}.
-
-\bibitem[Le et~al.(2025)Le, Thai, Manh, Nhat, and Bui]{le2025sweevo}
-Tue Le, Minh V.~T. Thai, Dung~Nguyen Manh, Huy~Phan Nhat, and Nghi D.~Q. Bui.
-\newblock {SWE-EVO}: Benchmarking coding agents in long-horizon software
-  evolution scenarios.
-\newblock arXiv:2512.18470 [cs.SE], 2025.
-\newblock URL \url{https://arxiv.org/abs/2512.18470}.
 
 \bibitem[Liu et~al.(2026)Liu, Chen, Xu, Jiang, and Dong]{liu2026storm}
 Mengyang Liu, Taozhi Chen, Zhenhua Xu, Xue Jiang, and Yihong Dong.
@@ -199,12 +221,20 @@ Bardia Mohammadi, Nearchos Potamitis, Lars~Henning Klein, Akhil Arora, and
 \newblock arXiv:2602.14849 [cs.LG], 2026.
 \newblock URL \url{https://arxiv.org/abs/2602.14849}.
 
-\bibitem[Nikolaev(2026)]{nikolaev2026claimplane}
+\bibitem[Nikolaev(2026{\natexlab{a}})]{nikolaev2026claimplane}
 Maxim Nikolaev.
 \newblock Claim plane: Enforceable change intents and dynamic scope for
   parallel coding agents.
-\newblock arXiv:2607.21909 [cs.SE], 2026.
+\newblock arXiv:2607.21909 [cs.SE], 2026{\natexlab{a}}.
 \newblock URL \url{https://arxiv.org/abs/2607.21909}.
+
+\bibitem[Nikolaev(2026{\natexlab{b}})]{nikolaev2026claimplaneconf}
+Maxim Nikolaev.
+\newblock Claim plane: Reliability gains and the limits of selective
+  concurrency for parallel coding agents: A 30-pair, three-seed confirmatory
+  study of deterministic pre-write admission.
+\newblock arXiv:2608.00947 [cs.SE], 2026{\natexlab{b}}.
+\newblock URL \url{https://arxiv.org/abs/2608.00947}.
 
 \bibitem[Parakhin(2026)]{parakhin2026tokencoherence}
 Vladyslav Parakhin.
@@ -228,6 +258,13 @@ Shengxuan Qiu, Haochen Huang, Shuzhang Zhong, Zizhuo Fu, Zebin Yang, Jianming
   hierarchical collaboration workloads.
 \newblock arXiv:2610.40293 [cs.MA], 2026.
 \newblock URL \url{https://arxiv.org/abs/2610.40293}.
+
+\bibitem[Thai et~al.(2025)Thai, Le, Manh, Phan, and Bui]{le2025sweevo}
+Minh V.~T. Thai, Tue Le, Dung~Nguyen Manh, Huy~Nhat Phan, and Nghi D.~Q. Bui.
+\newblock {SWE-EVO}: Benchmarking coding agents in long-horizon software
+  evolution scenarios.
+\newblock arXiv:2512.18470 [cs.SE], 2025.
+\newblock URL \url{https://arxiv.org/abs/2512.18470}.
 
 \bibitem[Wang et~al.(2026)Wang, Huang, Wang, Liu, Kong, and
   Zhang]{wang2026lean4agent}
@@ -279,14 +316,6 @@ John Yang, Carlos~E. Jimenez, Alexander Wettig, Kilian Lieret, Shunyu Yao,
 \newblock arXiv:2405.15793 [cs.SE], 2024.
 \newblock URL \url{https://arxiv.org/abs/2405.15793}.
 
-\bibitem[Yichiet et~al.(2026)Yichiet, Alhartomi, Jie, Nadeem, Salh, Karuppayah,
-  and Chee]{yichiet2026signed}
-Aun Yichiet, Mohammed~A. Alhartomi, Tan~Jing Jie, Waqas Nadeem, Adeb Salh,
-  Shankar Karuppayah, and Tan~Sin Chee.
-\newblock Signed, sealed, leaked: Trust beyond signature for {MCP} toolchains.
-\newblock arXiv:2611.06585 [cs.CR], 2026.
-\newblock URL \url{https://arxiv.org/abs/2611.06585}.
-
 \bibitem[Zhang(2026)]{zhang2026agentlibos}
 Yingqi Zhang.
 \newblock Agent {libOS}: A runtime substrate for capability-controlled
@@ -308,7 +337,15 @@ Lianmin Zheng, Liangsheng Yin, Zhiqiang Xie, Chuyue Sun, Jeff Huang, Cody~Hao
   Barrett, and Ying Sheng.
 \newblock {SGLang}: Efficient execution of structured language model programs.
 \newblock In \emph{Advances in Neural Information Processing Systems
-  (NeurIPS)}, volume~37, pages 62557--62583. Curran Associates, Inc., 2024.
+  (NeurIPS)}, volume~37, pages 62557--62583, Red Hook, NY, USA, 2024. Curran
+  Associates, Inc.
 \newblock \doi{10.52202/079017-2000}.
+
+\bibitem[Zhu et~al.(2026)Zhu, Yang, Ding, and Qi]{zhu2026leaseguard}
+Junru Zhu, Yixin Yang, Xiaoqing Ding, and Ruoyu Qi.
+\newblock {LeaseGuard}: Incumbent-preserving admission control for privileged
+  {LLM} agents.
+\newblock arXiv:2609.24077 [cs.CR], 2026.
+\newblock URL \url{https://arxiv.org/abs/2609.24077}.
 
 \end{thebibliography}

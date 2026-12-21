@@ -35,6 +35,16 @@ Z3_PATH = ROOT / "diagnostics" / "z3_crosscheck_report.json"
 AXIOM_PATH = ROOT / "lean4" / "ConvMeshSpec" / "AxiomCheck.lean"
 
 BLANK_META = {"Creator": "", "Producer": "", "Title": "", "Author": ""}
+DOMAIN_MODULES = [
+    "FencingAndOCC.lean",
+    "HierarchicalSlotsAndHealth.lean",
+    "MergeQueueAndDelegation.lean",
+    "NatsRefinement.lean",
+    "MailboxCacheAndTrust.lean",
+    "CoupledProductAutomaton.lean",
+    "TraceMonitor.lean",
+    "Witnesses.lean",
+]
 EXPECTED_FIGURES = [
     "fig0_architecture_dag.pdf",
     "fig1_hook_startup_latency.pdf",
@@ -295,67 +305,75 @@ def _ortho_arrow(
     _arrow(ax, pts[-2][0], pts[-2][1], pts[-1][0], pts[-1][1], color=color, shrink_a=0.0, shrink_b=0.0)
 
 
-def build_fig0(out_dir: Path, decl_count: int, z3_count: int, z3_version: str) -> Path:
-    fig, (axL, axR) = plt.subplots(1, 2, figsize=(10.6, 4.45), gridspec_kw={"width_ratios": [1.14, 1.04]})
+def build_fig0(
+    out_dir: Path,
+    decl_count: int,
+    source_thms: int,
+    domain_loc: int,
+    z3_count: int,
+    z3_version: str,
+) -> Path:
+    fig, (axL, axR) = plt.subplots(1, 2, figsize=(10.8, 5.55), gridspec_kw={"width_ratios": [1.10, 1.08]})
     for ax in (axL, axR):
         ax.set_xlim(0, 1)
         ax.set_ylim(0, 1)
         ax.axis("off")
 
     # Left panel: Cross-IDE 3-tier architecture + Zero-egress local concurrency plane
-    axL.set_title("(a) Cross-IDE 3-Tier Stack & Zero-Egress Concurrency Plane", fontsize=9.0, fontweight="bold", pad=6)
-    _box(axL, 0.02, 0.77, 0.29, 0.19, "Tier 1: Enforced Hooks\nAntigravity, Claude Code,\nGemini CLI, Cursor", fc=C_BG_LIGHT, ec=C_BLUE, fontsize=6.8)
-    _box(axL, 0.355, 0.77, 0.29, 0.19, "Tier 2: Coop. MCP + Rules\nCodex CLI, Goose,\nVS Code", fc=C_BG_LIGHT, ec=C_SKY, fontsize=6.8)
-    _box(axL, 0.69, 0.77, 0.29, 0.19, "Tier 3: Generic Stdio/A2A\nWindsurf, Zed, Cline,\nNeovim, Aider, custom", fc=C_BG_LIGHT, ec=C_PURPLE, fontsize=6.8)
+    axL.set_title("(a) Cross-IDE 3-Tier Stack & Zero-Egress Concurrency Plane", fontsize=9.5, fontweight="bold", pad=7)
+    _box(axL, 0.02, 0.77, 0.29, 0.19, "Tier 1: Enforced Hooks\nAntigravity, Claude Code,\nGemini CLI, Cursor", fc=C_BG_LIGHT, ec=C_BLUE, fontsize=7.3)
+    _box(axL, 0.355, 0.77, 0.29, 0.19, "Tier 2: Coop. MCP + Rules\nCodex CLI, Goose,\nVS Code", fc=C_BG_LIGHT, ec=C_SKY, fontsize=7.3)
+    _box(axL, 0.69, 0.77, 0.29, 0.19, "Tier 3: Generic Stdio/A2A\nWindsurf, Zed, Cline,\nNeovim, Aider, custom", fc=C_BG_LIGHT, ec=C_PURPLE, fontsize=7.3)
 
     _box(
         axL,
-        0.04,
+        0.03,
         0.49,
-        0.92,
+        0.94,
         0.17,
-        "conv-mesh v1.2.0 Wire Adapter + Two-Tier Trust Boundary\nStdio MCP (11 tools) | Hooks (python -I -S -O) | Local A2A & Lazy AST | SHA-256 Pin",
+        "conv-mesh v1.2.2 Wire Adapter + Two-Tier Trust Boundary\nStdio MCP (11 tools) | Hooks (python -I -S -O) | Local A2A & AST | SHA-256 Pin",
         fc="#EEF3FB",
         ec=C_BLUE,
-        fontsize=6.8,
+        fontsize=7.2,
     )
     for cx in (0.165, 0.50, 0.835):
         _arrow(axL, cx, 0.76, cx, 0.67, C_BLUE)
 
-    _box(axL, 0.02, 0.22, 0.29, 0.17, "Lockfile OCC + Fencing\nSQLite WAL / NATS\nMonotonic Tokens", fc=C_BG_GREEN, ec=C_GREEN, fontsize=6.7)
-    _box(axL, 0.355, 0.22, 0.29, 0.17, "Worktree Merge Queue\ngit merge-tree CAS\nLineage Delegation", fc=C_BG_GREEN, ec=C_GREEN, fontsize=6.7)
-    _box(axL, 0.69, 0.22, 0.29, 0.17, "Slots, Mailbox & Diag\nEXCLUSIVE_DRAIN / TAINT\nUnread-Once + diag/v1", fc=C_BG_GREEN, ec=C_GREEN, fontsize=6.7)
+    _box(axL, 0.02, 0.22, 0.29, 0.17, "Lockfile OCC + Fencing\nSQLite WAL / NATS\nMonotonic Tokens", fc=C_BG_GREEN, ec=C_GREEN, fontsize=7.2)
+    _box(axL, 0.355, 0.22, 0.29, 0.17, "Worktree Merge Queue\ngit merge-tree CAS\nLineage Delegation", fc=C_BG_GREEN, ec=C_GREEN, fontsize=7.2)
+    _box(axL, 0.69, 0.22, 0.29, 0.17, "Slots, Mailbox & Diag\nEXCLUSIVE_DRAIN / TAINT\nUnread-Once + diag/v1", fc=C_BG_GREEN, ec=C_GREEN, fontsize=7.2)
     for cx in (0.165, 0.50, 0.835):
         _arrow(axL, cx, 0.48, cx, 0.40, C_GREEN)
 
     _box(
         axL,
-        0.04,
+        0.03,
         0.02,
-        0.92,
-        0.12,
-        "Strictly Local Workstation State (Zero Outbound Telemetry)\nZero network beacons; optional human-inspected scrubbed conv-mesh-diag/v1 JSON export",
+        0.94,
+        0.13,
+        "Strictly Local Workstation State (Zero Outbound Telemetry)\nZero network beacons; optional scrubbed conv-mesh-diag/v1 JSON export",
         fc=C_BG_ORANGE,
         ec=C_ORANGE,
-        fontsize=6.8,
+        fontsize=7.2,
     )
     for cx in (0.165, 0.50, 0.835):
-        _arrow(axL, cx, 0.21, cx, 0.15, C_ORANGE)
+        _arrow(axL, cx, 0.21, cx, 0.16, C_ORANGE)
 
-    # Right panel: True 4-leaf fan-in Lean 4 ConvMeshSpec DAG (M1..M4 -> M5 -> AxiomCheck)
+    # Right panel: True 8-module Lean 4 ConvMeshSpec DAG
+    # (M2->M4, M1/M2/M4->M6, M6->M7 -> trace_monitor, M1..M7->M8 -> AxiomCheck)
     axR.set_title(
-        f"(b) Zero-Mathlib Lean 4 ConvMeshSpec ({decl_count} Decls, {z3_count} Z3 Audits)",
-        fontsize=9.0,
+        f"(b) Lean 4 ConvMeshSpec (8 Mods, {decl_count}/{source_thms} Thms, {domain_loc:,} LOC)",
+        fontsize=9.2,
         fontweight="bold",
-        pad=6,
+        pad=7,
     )
     _box(
         axR,
-        0.06,
-        0.79,
-        0.41,
-        0.16,
-        f"M1: FencingAndOCC.lean\nThms 1{EN_DASH}3 (Mutex, Partition\nFencing, Live-PID Guard)",
+        0.05,
+        0.845,
+        0.42,
+        0.115,
+        f"M1: FencingAndOCC.lean\nThms 1{EN_DASH}3, 2b{EN_DASH}2d\n(OCC, Skew, TTL, PID)",
         fc=C_BG_GREEN,
         ec=C_GREEN,
         fontsize=6.6,
@@ -363,21 +381,21 @@ def build_fig0(out_dir: Path, decl_count: int, z3_count: int, z3_version: str) -
     _box(
         axR,
         0.53,
-        0.79,
-        0.41,
-        0.16,
-        f"M2: HierarchicalSlotsAndHealth\nThms 4{EN_DASH}6 (Drain Exclusion,\nTAINTED_RECOVERY, Reap)",
+        0.845,
+        0.42,
+        0.115,
+        f"M2: HierarchicalSlots\nThms 4{EN_DASH}6d (Drain, Taint,\nForest Rank, Hung-Child)",
         fc=C_BG_GREEN,
         ec=C_GREEN,
         fontsize=6.6,
     )
     _box(
         axR,
-        0.06,
-        0.54,
-        0.41,
-        0.16,
-        f"M3: MergeQueueAndDelegation\nThms 7{EN_DASH}8 (CAS Linearizab.,\nSingle-Use Deleg. Rollback)",
+        0.05,
+        0.685,
+        0.42,
+        0.115,
+        f"M3: MergeQueueAndDeleg.\nThms 7{EN_DASH}8 (CAS Lineariz.,\nSingle-Use Deleg.)",
         fc=C_BG_LIGHT,
         ec=C_BLUE,
         fontsize=6.6,
@@ -385,44 +403,95 @@ def build_fig0(out_dir: Path, decl_count: int, z3_count: int, z3_version: str) -
     _box(
         axR,
         0.53,
-        0.54,
-        0.41,
-        0.16,
-        f"M4: MailboxCacheAndTrust\nThms 9{EN_DASH}11b (Once, KV-Cache,\nTrust Pin, AST Non-Interf.)",
+        0.685,
+        0.42,
+        0.115,
+        f"M4: NatsRefinement.lean\nThms 12, 12b{EN_DASH}12d (Write-\nAhead, CAS & Finite-W)",
         fc=C_BG_LIGHT,
         ec=C_BLUE,
         fontsize=6.6,
     )
-
     _box(
         axR,
-        0.12,
-        0.27,
-        0.76,
-        0.15,
-        "M5: Witnesses.lean\nCompositional 4-Axis Benchmark & Trust/Scrub Witnesses",
+        0.05,
+        0.525,
+        0.42,
+        0.115,
+        f"M5: MailboxCacheAndTrust\nThms 9{EN_DASH}11e (LCP/Tail,\nPin, Delim. Scrub & Audit)",
+        fc=C_BG_LIGHT,
+        ec=C_BLUE,
+        fontsize=6.6,
+    )
+    _box(
+        axR,
+        0.53,
+        0.525,
+        0.42,
+        0.115,
+        f"M6: CoupledProductAutom.\nThms 13a{EN_DASH}13e (Multi-Res\nProduct & NATS Bridge)",
+        fc="#FEF9E7",
+        ec=C_YELLOW,
+        fontsize=6.6,
+    )
+    _box(
+        axR,
+        0.05,
+        0.365,
+        0.42,
+        0.115,
+        "Native trace_monitor Bin\n31+31 Live Steps Safe;\n2/2 Tamper Rej. (328 LOC)",
+        fc="#F4F6F9",
+        ec=C_GRAY,
+        fontsize=6.5,
+    )
+    _box(
+        axR,
+        0.53,
+        0.365,
+        0.42,
+        0.115,
+        "M7: TraceMonitor.lean\nThm 14: checkProductTrace\nIFF Sound & Complete",
+        fc=C_BG_LIGHT,
+        ec=C_BLUE,
+        fontsize=6.6,
+    )
+    _box(
+        axR,
+        0.09,
+        0.20,
+        0.82,
+        0.118,
+        "M8: Witnesses.lean (5 Constructive Traces)\n4-Axis Bench, Trust/Scrub, Hardened, Coupled & Monitor/Bridge",
         fc="#EEF3FB",
         ec=C_PURPLE,
-        fontsize=6.9,
+        fontsize=6.8,
     )
-    # True 4-leaf fan-in into M5 (zero edges between M1..M4)
-    _ortho_arrow(axR, [(0.052, 0.87), (0.018, 0.87), (0.018, 0.345), (0.112, 0.345)], color=C_GREEN)
-    _ortho_arrow(axR, [(0.948, 0.87), (0.982, 0.87), (0.982, 0.345), (0.888, 0.345)], color=C_GREEN)
-    _arrow(axR, 0.265, 0.53, 0.36, 0.43, C_BLUE)
-    _arrow(axR, 0.735, 0.53, 0.64, 0.43, C_BLUE)
+
+    # Exact DAG edges: M2->M4, M4->M6, M6->M7, M7->trace_monitor, M1->M6, M2->M6, M1..M7->M8, M8->AxiomCheck
+    _arrow(axR, 0.74, 0.837, 0.74, 0.808, C_GREEN)
+    _arrow(axR, 0.74, 0.677, 0.74, 0.648, C_BLUE)
+    _arrow(axR, 0.74, 0.517, 0.74, 0.488, C_YELLOW)
+    _arrow(axR, 0.522, 0.422, 0.478, 0.422, C_BLUE)
+    _arrow(axR, 0.74, 0.357, 0.74, 0.326, C_BLUE)
+    _ortho_arrow(axR, [(0.478, 0.902), (0.50, 0.902), (0.50, 0.582), (0.522, 0.582)], color=C_GREEN)
+    _ortho_arrow(axR, [(0.958, 0.902), (0.976, 0.902), (0.976, 0.582), (0.958, 0.582)], color=C_GREEN)
+    _ortho_arrow(axR, [(0.958, 0.742), (0.990, 0.742), (0.990, 0.260), (0.918, 0.260)], color=C_BLUE)
+    _ortho_arrow(axR, [(0.042, 0.902), (0.012, 0.902), (0.012, 0.285), (0.082, 0.285)], color=C_GREEN)
+    _ortho_arrow(axR, [(0.042, 0.742), (0.024, 0.742), (0.024, 0.260), (0.082, 0.260)], color=C_BLUE)
+    _ortho_arrow(axR, [(0.042, 0.582), (0.036, 0.582), (0.036, 0.235), (0.082, 0.235)], color=C_BLUE)
 
     _box(
         axR,
-        0.04,
+        0.03,
         0.02,
-        0.92,
-        0.16,
-        f"AxiomCheck.lean (Module-Provenance) + Z3 {z3_version} ({z3_count} Audits)\nZero Mathlib | Standard Axioms Only | 9/9 Hostile Rejected + Mutation-Kill",
+        0.94,
+        0.13,
+        f"AxiomCheck.lean (Module-Provenance) + Z3 {z3_version} ({z3_count} Audits)\nZero Mathlib | Standard Axioms | 9/9 Hostile Rejected + Mutation-Kill",
         fc=C_BG_ORANGE,
         ec=C_ORANGE,
-        fontsize=6.6,
+        fontsize=6.9,
     )
-    _arrow(axR, 0.50, 0.26, 0.50, 0.19, C_ORANGE)
+    _arrow(axR, 0.50, 0.192, 0.50, 0.158, C_ORANGE)
 
     fig.tight_layout(w_pad=1.2)
     return _save(fig, out_dir, "fig0_architecture_dag.pdf")
@@ -447,18 +516,14 @@ def build_fig1(out_dir: Path, bench: Dict[str, Any]) -> Path:
         w = 0.26
         rw_vals = [float(rw["p50"]), float(rw["p95"]), float(rw["p99"])]
         all_left.extend(rw_vals)
-        ro_err = [[max(0.0, float(ro["p50"]) - float(ro.get("p25", ro["p50"]))), 0.0, 0.0],
-                  [max(0.0, float(ro.get("p75", ro["p50"])) - float(ro["p50"])), 0.0, 0.0]]
-        std_err = [[max(0.0, float(std["p50"]) - float(std.get("p25", std["p50"]))), 0.0, 0.0],
-                   [max(0.0, float(std.get("p75", std["p50"])) - float(std["p50"])), 0.0, 0.0]]
-        rw_err = [[max(0.0, float(rw["p50"]) - float(rw.get("p25", rw["p50"]))), 0.0, 0.0],
-                  [max(0.0, float(rw.get("p75", rw["p50"])) - float(rw["p50"])), 0.0, 0.0]]
-        b1 = ax1.bar(x - w, ro_vals, w, yerr=ro_err, capsize=2.5, error_kw={"lw": 0.9, "ecolor": C_DARK},
-                     label=f"RO ({flags_str})", color=C_BLUE, edgecolor=C_DARK, lw=0.6)
-        b2 = ax1.bar(x, std_vals, w, yerr=std_err, capsize=2.5, error_kw={"lw": 0.9, "ecolor": C_DARK},
-                     label="Default python (RO)", color=C_ORANGE, edgecolor=C_DARK, lw=0.6)
-        b3 = ax1.bar(x + w, rw_vals, w, yerr=rw_err, capsize=2.5, error_kw={"lw": 0.9, "ecolor": C_DARK},
-                     label=f"RW OCC/shell ({flags_str})", color=C_PURPLE, edgecolor=C_DARK, lw=0.6)
+        b1 = ax1.bar(x - w, ro_vals, w, label=f"RO ({flags_str})", color=C_BLUE, edgecolor=C_DARK, lw=0.6)
+        b2 = ax1.bar(x, std_vals, w, label="Default python (RO)", color=C_ORANGE, edgecolor=C_DARK, lw=0.6)
+        b3 = ax1.bar(x + w, rw_vals, w, label=f"RW OCC/shell ({flags_str})", color=C_PURPLE, edgecolor=C_DARK, lw=0.6)
+        # Draw [Q1, Q3] quartile bars on P50 bars only (avoiding zero-height caps on P95/P99)
+        for bx, rec in ((x[0] - w, ro), (x[0], std), (x[0] + w, rw)):
+            lo = max(0.0, float(rec["p50"]) - float(rec.get("p25", rec["p50"])))
+            hi = max(0.0, float(rec.get("p75", rec["p50"])) - float(rec["p50"]))
+            ax1.errorbar([bx], [float(rec["p50"])], yerr=[[lo], [hi]], fmt="none", capsize=2.5, lw=0.9, ecolor=C_DARK)
         bar_groups = (b1, b2, b3)
         pad_top = max(all_left) * 0.055
     else:
@@ -473,7 +538,7 @@ def build_fig1(out_dir: Path, bench: Dict[str, Any]) -> Path:
     ax1.set_ylabel("Cold-Start Latency (ms)")
     warmup_n = a1.get("warmup_trials_discarded", 0)
     warmup_note = f", {warmup_n} warmup" if warmup_n else ""
-    ax1.set_title(f"(a) Subprocess PreToolUse (n={a1['spawn_trials']}{warmup_note}; P50 IQR bars)")
+    ax1.set_title(f"(a) Subprocess PreToolUse (n={a1['spawn_trials']}{warmup_note}; P50 [Q1, Q3])")
     ax1.set_ylim(0, max(all_left) * 1.28)
     ax1.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=6.9)
     for bars in bar_groups:
@@ -484,18 +549,19 @@ def build_fig1(out_dir: Path, bench: Dict[str, Any]) -> Path:
     _assert_unclipped(ax1, all_left, "fig1a")
 
     inp_vals = [float(inp["p50"]), float(inp["p95"]), float(inp["p99"])]
-    inp_err = [[max(0.0, float(inp["p50"]) - float(inp.get("p25", inp["p50"]))), 0.0, 0.0],
-               [max(0.0, float(inp.get("p75", inp["p50"])) - float(inp["p50"])), 0.0, 0.0]]
-    b_in = ax2.bar(x, inp_vals, 0.50, yerr=inp_err, capsize=2.5, error_kw={"lw": 0.9, "ecolor": C_DARK},
-                   color=C_GREEN, edgecolor=C_DARK, lw=0.6, label="In-process evaluate_payload")
+    b_in = ax2.bar(x, inp_vals, 0.50, color=C_GREEN, edgecolor=C_DARK, lw=0.6, label="In-process evaluate_payload")
+    inp_lo = max(0.0, float(inp["p50"]) - float(inp.get("p25", inp["p50"])))
+    inp_hi = max(0.0, float(inp.get("p75", inp["p50"])) - float(inp["p50"]))
+    ax2.errorbar([x[0]], [float(inp["p50"])], yerr=[[inp_lo], [inp_hi]], fmt="none", capsize=2.5, lw=0.9, ecolor=C_DARK)
     ax2.set_xticks(x)
     ax2.set_xticklabels(metrics)
     ax2.set_ylabel("In-Process Latency (ms)")
     ax2.set_title(f"(b) Steady-State In-Proc Hook (n={a1['inproc_trials']})")
     ax2.set_ylim(0, max(inp_vals) * 1.28)
-    for bar in b_in:
+    for idx_b, bar in enumerate(b_in):
         h = bar.get_height()
-        ax2.text(bar.get_x() + bar.get_width() / 2, h + max(inp_vals) * 0.045, f"{h:.2f}", ha="center", va="bottom", fontsize=7.1)
+        pad_in = max(inp_vals) * (0.055 if idx_b == 0 else 0.035)
+        ax2.text(bar.get_x() + bar.get_width() / 2, h + pad_in, f"{h:.3f}", ha="center", va="bottom", fontsize=7.0)
     _assert_unclipped(ax2, inp_vals, "fig1b")
 
     fig.tight_layout(w_pad=1.6)
@@ -539,22 +605,25 @@ def build_fig2(out_dir: Path, bench: Dict[str, Any]) -> Path:
     _assert_unclipped(ax1, lost + sb + dr, "fig2a")
 
     ax2.errorbar(ws, pre_meds, yerr=[pre_lo, pre_hi], marker="o", capsize=2.8, color=C_BLUE, lw=1.7, markersize=5.0,
-                 label="Prewarmed SQLite (med + IQR)")
+                 label=f"Prewarmed SQLite (med & Q1{EN_DASH}Q3)")
     ys_right = [m + hi for m, hi in zip(pre_meds, pre_hi)]
     if has_cold:
         ax2.errorbar(ws, cold_meds, yerr=[cold_lo, cold_hi], marker="s", linestyle="--", capsize=2.8, color=C_ORANGE,
-                     lw=1.5, markersize=4.6, label="Cold-Init SQLite (med + IQR)")
+                     lw=1.5, markersize=4.6, label=f"Cold-Init SQLite (med & Q1{EN_DASH}Q3)")
         ys_right.extend(m + hi for m, hi in zip(cold_meds, cold_hi))
-    ax2.set_xlabel("Spawned Concurrent Agent Processes (N)")
-    ax2.set_ylabel("Wave Wall Time (ms, Med & IQR)")
+    ax2.set_xscale("log", base=2)
+    ax2.set_xlabel("Spawned Concurrent Agent Processes (N, log2 scale)")
+    ax2.set_ylabel(f"Wave Wall Time (ms, Med & Q1{EN_DASH}Q3)")
     ax2.set_title("(b) Multiprocess OCC Scaling & Merge Summary")
     ax2.set_xticks(ws)
+    ax2.set_xticklabels([str(n) for n in ws])
     ax2.set_ylim(0, max(ys_right) * 1.38)
     ax2.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=6.8)
     expected_merges = int(mq.get("total_expected_merges", mq["parallel_worktrees"]))
     mq_waves = int(mq.get("waves", 1))
+    reap_n = int(reap.get("reap_n", 1))
     note = (
-        f"Stale PID reap: {reap['reap_ms']:.1f} ms (monotonic={reap['fencing_token_monotonic']})\n"
+        f"Stale PID reap (n={reap_n}): {reap['reap_ms']:.2f} ms (mon.={reap['fencing_token_monotonic']})\n"
         f"Worktree queue ({mq_waves}x{mq['parallel_worktrees']}): {mq['commits_preserved']}/{expected_merges} commits\n"
         f"Mean wait+merge: {mq['mean_merge_ms']:.1f} ms | Lost writes: 0"
     )
@@ -592,7 +661,7 @@ def build_fig3(out_dir: Path, bench: Dict[str, Any]) -> Path:
     ax1.text(
         0.72,
         0.58,
-        f"Lean Thm. 10 exact law:\n(T-U)/T = ({a3['turns']}-{cm['mutated_turns']})/{a3['turns']}",
+        f"Lean Thm. 10 quiet-turn law:\n(T-U)/T = ({a3['turns']}-{cm['mutated_turns']})/{a3['turns']}",
         transform=ax1.transAxes,
         ha="center",
         fontsize=7.0,
@@ -617,7 +686,7 @@ def build_fig3(out_dir: Path, bench: Dict[str, Any]) -> Path:
         ax2.text(
             0.28,
             0.60,
-            f"9-pt sweep (u/T=5{EN_DASH}25%):\n{lo_cut:.1f}%{EN_DASH}{hi_cut:.1f}% byte cut",
+            f"9-pt sweep (U/T=5{EN_DASH}25%):\n{lo_cut:.2f}%{EN_DASH}{hi_cut:.2f}% byte cut",
             transform=ax2.transAxes,
             ha="center",
             fontsize=6.9,
@@ -686,11 +755,18 @@ def main() -> int:
     m_block = re.search(r"def\s+auditedDecls\s*:\s*List\s+Name\s*:=\s*\[(.*?)\]", ax_src, re.S)
     _require(m_block is not None, "Missing auditedDecls in AxiomCheck.lean")
     decl_count = len(re.findall(r"`(ConvMeshSpec\.[A-Za-z0-9_]+)", m_block.group(1)))
+    lean_dir = ROOT / "lean4" / "ConvMeshSpec"
+    domain_loc = 0
+    source_thms = 0
+    for mod in DOMAIN_MODULES:
+        raw_mod = (lean_dir / mod).read_text(encoding="utf-8")
+        domain_loc += len(raw_mod.splitlines())
+        source_thms += len(re.findall(r"^(?:private\s+)?theorem\s+", _strip_lean_comments(raw_mod), re.M))
     _require(bool(bench.get("ok")), "bench_report.json ok != true")
     _require(bool(z3_rep.get("ok")), "z3_crosscheck_report.json ok != true")
 
     written = [
-        build_fig0(out_dir, decl_count, int(z3_rep["audit_count"]), str(z3_rep["z3_version"])),
+        build_fig0(out_dir, decl_count, source_thms, domain_loc, int(z3_rep["audit_count"]), str(z3_rep["z3_version"])),
         build_fig1(out_dir, bench),
         build_fig2(out_dir, bench),
         build_fig3(out_dir, bench),

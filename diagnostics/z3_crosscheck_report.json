@@ -3,8 +3,8 @@
   "all_passed": true,
   "all_non_vacuous": true,
   "z3_version": "5.1.0",
-  "audit_count": 19,
-  "query_count": 57,
+  "audit_count": 29,
+  "query_count": 87,
   "k_step_bmc_depth": 4,
   "audits": [
     {
@@ -212,6 +212,121 @@
         "thm11d_depth1_forest_and_tierB_precedence"
       ],
       "bmc_steps": 1,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_20_thm2cd_clock_skew_and_ttl_ns_quantization",
+      "theorems": [
+        "thm2c_clock_skew_safe_mutual_exclusion",
+        "thm2d_heartbeat_liveness_and_ttl_ns_quantization"
+      ],
+      "bmc_steps": 1,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_21_thm6c_nonangelic_forest_drain_liveness",
+      "theorems": [
+        "thm6c_nonangelic_forest_drain_liveness"
+      ],
+      "bmc_steps": 4,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_22_thm6d_hung_child_impossibility",
+      "theorems": [
+        "thm6d_hung_child_impossibility"
+      ],
+      "bmc_steps": 4,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_23_thm12b_writeahead_pending_taint_and_parent_clear",
+      "theorems": [
+        "thm12b_writeahead_pending_taint_and_parent_clear_barrier"
+      ],
+      "bmc_steps": 4,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_24_thm12c_bounded_cas_reconciliation_and_livelock",
+      "theorems": [
+        "thm12c_bounded_cas_reconciliation_ranking_and_livelock"
+      ],
+      "bmc_steps": 4,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_25_thm13abcd_coupled_four_subsystem_product",
+      "theorems": [
+        "thm13a_coupled_four_subsystem_safety_invariance",
+        "thm13b_simultaneous_expiry_merge_skew_exclusion",
+        "thm13c_cross_subsystem_taint_blocks_merge_and_drain",
+        "thm13d_uncoupled_and_skew_violation_cex"
+      ],
+      "bmc_steps": 4,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_26_thm13e_writeahead_coupled_product",
+      "theorems": [
+        "thm13e_writeahead_nats_refines_coupled_product"
+      ],
+      "bmc_steps": 4,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_27_thm12d_finite_writer_cas_bound",
+      "theorems": [
+        "thm12d_finite_writer_cas_bound"
+      ],
+      "bmc_steps": 4,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_28_thm10b_11e_prompt_lcp_and_self_audit",
+      "theorems": [
+        "thm10b_prefix_cache_and_tail_bound",
+        "thm11e_delimited_release_and_self_audit_sound"
+      ],
+      "bmc_steps": 4,
+      "safety_check": "unsat",
+      "witness_check": "sat",
+      "guard_removal_cex": "sat",
+      "ok": true
+    },
+    {
+      "audit": "audit_29_thm14_trace_monitor_soundness",
+      "theorems": [
+        "thm14_trace_monitor_sound_and_complete"
+      ],
+      "bmc_steps": 4,
       "safety_check": "unsat",
       "witness_check": "sat",
       "guard_removal_cex": "sat",

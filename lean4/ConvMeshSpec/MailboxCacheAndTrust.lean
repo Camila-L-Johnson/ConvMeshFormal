@@ -6,10 +6,12 @@ Models:
   - Theorem 9:   At-most-once peer mailbox delivery & bounded wakeup (`<= 3`).
   - Theorem 9b:  Transactional mailbox claim serialization & sidecar liveness.
   - Theorem 10:  Zero-mutation quiet-turn hook byte accounting & prefix preservation.
+  - Theorem 10b: Prompt-state LCP prefix preservation & append-only unread-once tail bound.
   - Theorem 11a: Two-tier SHA-256 trust-pin execution boundary (Tier A vs. Tier B).
   - Theorem 11b: Non-circular Goguen-Meseguer non-interference for zero-code AST scrubbing.
   - Theorem 11c: Diagnostic bundle pipeline non-interference & triage integrity.
   - Theorem 11d: Depth-1 hierarchy forest soundness & Tier-B trust precedence.
+  - Theorem 11e: Delimited-release outline factorization & `selfAuditPrivacy` soundness.
 -/
 
 namespace ConvMeshSpec
@@ -196,6 +198,217 @@ theorem thm10_zero_gossip_prefix_cache_invariance
         rw [h_nb, ih]
         simp [Nat.add_mul, Nat.add_comm]
 
+/-- Structured prompt state separating a mutable system prefix from append-only conversation turns. -/
+structure PromptState where
+  system_prefix : List Nat
+  turns : List (List Nat)
+  deriving DecidableEq, Repr
+
+/-- Flattened token/byte sequence seen by an LLM prefix KV-cache. -/
+def PromptState.flatten (ps : PromptState) : List Nat :=
+  ps.system_prefix ++ ps.turns.flatten
+
+/-- Exact length of the longest common prefix of two token/byte streams. -/
+def longestCommonPrefixLen : List Nat → List Nat → Nat
+  | [], _ => 0
+  | _, [] => 0
+  | x :: xs, y :: ys => if x = y then 1 + longestCommonPrefixLen xs ys else 0
+
+/-- Append one turn body (with optional append-only hook tail) without mutating `system_prefix`. -/
+def appendTurnTail (ps : PromptState) (turn_body hook_tail : List Nat) : PromptState :=
+  { ps with turns := ps.turns ++ [turn_body ++ hook_tail] }
+
+/-- Count of system-prefix mutations across a boolean trace indicating unread-banner presence. -/
+def prefixInvalidations : Bool → List Bool → Nat
+  | _, [] => 0
+  | prev, cur :: rest =>
+    (if prev != cur then 1 else 0) + prefixInvalidations cur rest
+
+/-- Count of turns where a transient unread-ask banner is active. -/
+def unreadBannerTurns : List Bool → Nat
+  | [] => 0
+  | cur :: rest => (if cur then 1 else 0) + unreadBannerTurns rest
+
+/-- Unread-once deduplication of ask IDs emitted on a single turn against `ledger`. -/
+def dedupDeliverTurn (ledger : List Nat) : List Nat → List Nat × List Nat
+  | [] => ([], ledger)
+  | id :: rest =>
+    if ledger.contains id then
+      dedupDeliverTurn ledger rest
+    else
+      let r := dedupDeliverTurn (id :: ledger) rest
+      (id :: r.1, r.2)
+
+/-- Total unread-once ask deliveries across an arbitrary multi-turn sequence of ask batches. -/
+def totalUnreadOnceDeliveries (ledger : List Nat) : List (List Nat) → Nat
+  | [] => 0
+  | batch :: rest =>
+    let r := dedupDeliverTurn ledger batch
+    r.1.length + totalUnreadOnceDeliveries r.2 rest
+
+/-- Total append-only tail hook bytes injected across turns (at most `per_ask_bytes` per unique ask). -/
+def totalAppendOnlyTailBytes (per_ask_bytes : Nat) (ledger : List Nat) : List (List Nat) → Nat
+  | [] => 0
+  | batch :: rest =>
+    let r := dedupDeliverTurn ledger batch
+    r.1.length * per_ask_bytes + totalAppendOnlyTailBytes per_ask_bytes r.2 rest
+
+private def unseenAskCount (ledger : List Nat) : List Nat → Nat
+  | [] => 0
+  | hd :: tl => (if ledger.contains hd then 0 else 1) + unseenAskCount ledger tl
+
+private theorem lcp_append_left (p suf : List Nat) :
+    longestCommonPrefixLen p (p ++ suf) = p.length := by
+  induction p with
+  | nil => rfl
+  | cons hd tl ih =>
+    simp [longestCommonPrefixLen, ih]; omega
+
+private theorem prompt_flatten_append_turn (ps : PromptState) (t : List Nat) :
+    ({ ps with turns := ps.turns ++ [t] } : PromptState).flatten = ps.flatten ++ t := by
+  unfold PromptState.flatten
+  simp [List.flatten_append, List.append_assoc]
+
+private theorem prefixInvalidations_bound :
+    ∀ (prev : Bool) (flags : List Bool),
+      prefixInvalidations prev flags ≤ 2 * unreadBannerTurns flags + (if prev then 1 else 0) := by
+  intro prev flags
+  induction flags generalizing prev with
+  | nil =>
+    cases prev <;> simp [prefixInvalidations, unreadBannerTurns]
+  | cons cur rest ih =>
+    have hrest := ih cur
+    cases prev <;> cases cur <;> simp [prefixInvalidations, unreadBannerTurns] at hrest ⊢ <;> omega
+
+private theorem unseenAskCount_cons_le (ask_univ ledger : List Nat) (x : Nat) :
+    unseenAskCount (x :: ledger) ask_univ ≤ unseenAskCount ledger ask_univ := by
+  induction ask_univ with
+  | nil => exact Nat.le_refl 0
+  | cons hd tl ih =>
+    unfold unseenAskCount
+    rw [List.contains_cons]
+    cases ledger.contains hd <;> cases (hd == x) <;> simp <;> omega
+
+private theorem unseenAskCount_cons_lt (ask_univ ledger : List Nat) (x : Nat)
+    (h_mem : x ∈ ask_univ) (h_new : ledger.contains x = false) :
+    unseenAskCount (x :: ledger) ask_univ + 1 ≤ unseenAskCount ledger ask_univ := by
+  induction ask_univ with
+  | nil => cases h_mem
+  | cons hd tl ih =>
+    cases h_mem with
+    | head =>
+      have hle := unseenAskCount_cons_le tl ledger x
+      unfold unseenAskCount
+      rw [List.contains_cons, h_new]
+      simp
+      omega
+    | tail _ htl =>
+      have hsub := ih htl
+      unfold unseenAskCount
+      rw [List.contains_cons]
+      cases ledger.contains hd <;> cases (hd == x) <;> simp <;> omega
+
+private theorem dedupDeliverTurn_bound (ask_univ ledger batch : List Nat)
+    (h_sub : ∀ x ∈ batch, x ∈ ask_univ) :
+    (dedupDeliverTurn ledger batch).1.length + unseenAskCount (dedupDeliverTurn ledger batch).2 ask_univ ≤
+      unseenAskCount ledger ask_univ := by
+  induction batch generalizing ledger with
+  | nil => simp [dedupDeliverTurn]
+  | cons hd tl ih =>
+    have h_hd_in : hd ∈ ask_univ := h_sub hd List.mem_cons_self
+    have h_tl_in : ∀ x ∈ tl, x ∈ ask_univ := fun x hx => h_sub x (List.mem_cons_of_mem hd hx)
+    unfold dedupDeliverTurn
+    cases h_c : ledger.contains hd with
+    | true =>
+      simp only [↓reduceIte]
+      exact ih ledger h_tl_in
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, List.length_cons]
+      have h1 := ih (hd :: ledger) h_tl_in
+      have h2 := unseenAskCount_cons_lt ask_univ ledger hd h_hd_in h_c
+      omega
+
+private theorem totalUnreadOnceDeliveries_le_unseen (ask_univ ledger : List Nat) (batches : List (List Nat))
+    (h_sub : ∀ b ∈ batches, ∀ x ∈ b, x ∈ ask_univ) :
+    totalUnreadOnceDeliveries ledger batches ≤ unseenAskCount ledger ask_univ := by
+  induction batches generalizing ledger with
+  | nil => simp [totalUnreadOnceDeliveries]
+  | cons hd tl ih =>
+    unfold totalUnreadOnceDeliveries
+    dsimp only
+    have h1 := dedupDeliverTurn_bound ask_univ ledger hd (h_sub hd List.mem_cons_self)
+    have h2 := ih (dedupDeliverTurn ledger hd).2 (fun b hb => h_sub b (List.mem_cons_of_mem hd hb))
+    omega
+
+private theorem totalAppendOnlyTailBytes_eq (per_ask_bytes : Nat) (ledger : List Nat) (batches : List (List Nat)) :
+    totalAppendOnlyTailBytes per_ask_bytes ledger batches =
+      totalUnreadOnceDeliveries ledger batches * per_ask_bytes := by
+  induction batches generalizing ledger with
+  | nil => simp [totalAppendOnlyTailBytes, totalUnreadOnceDeliveries]
+  | cons hd tl ih =>
+    unfold totalAppendOnlyTailBytes totalUnreadOnceDeliveries
+    dsimp only
+    rw [ih]
+    exact (Nat.add_mul _ _ _).symm
+
+/--
+Theorem 10b (Prompt-State LCP Preservation & Append-Only Unread-Once Tail Bound):
+1. Under mutable system-prefix injection: any quiet turn (`hook_tail = []`) preserves 100% of
+   the prior flattened prompt prefix (`longestCommonPrefixLen prev.flatten next.flatten = prev.flatten.length`),
+   and `U = unreadBannerTurns flags` transient unread ask turns cause at most `2 * U` prefix
+   invalidations (insertion + removal), strictly below `T = flags.length` under per-turn gossip
+   whenever `2 * U < T`.
+2. Under append-only tail injection: every turn preserves 100% prefix match, quiet turns inject
+   `0` hook bytes, and unread-once deduplication over a finite universe `unique_asks` bounds total
+   injected tail bytes across arbitrary `T` turns by `3 * unique_asks.length * b_max` (independent of `T`)
+   whenever each unique ask injects at most `3 * b_max` bytes (e.g., bounded ask/wakeup/answer notices).
+-/
+theorem thm10b_prefix_cache_and_tail_bound
+    (ps : PromptState) (turn_body hook_tail : List Nat)
+    (flags : List Bool)
+    (unique_asks : List Nat) (batches : List (List Nat))
+    (per_ask_bytes b_max : Nat)
+    (h_sub : ∀ b ∈ batches, ∀ x ∈ b, x ∈ unique_asks)
+    (h_per_ask : per_ask_bytes ≤ 3 * b_max) :
+    (longestCommonPrefixLen ps.flatten (appendTurnTail ps turn_body []).flatten = ps.flatten.length) ∧
+    (prefixInvalidations false flags ≤ 2 * unreadBannerTurns flags) ∧
+    (2 * unreadBannerTurns flags < flags.length → prefixInvalidations false flags < flags.length) ∧
+    (longestCommonPrefixLen ps.flatten (appendTurnTail ps turn_body hook_tail).flatten = ps.flatten.length) ∧
+    (totalAppendOnlyTailBytes per_ask_bytes [] [[]] = 0) ∧
+    (totalAppendOnlyTailBytes per_ask_bytes [] batches ≤ 3 * unique_asks.length * b_max) := by
+  have h_lcp_quiet :
+      longestCommonPrefixLen ps.flatten (appendTurnTail ps turn_body []).flatten = ps.flatten.length := by
+    unfold appendTurnTail
+    rw [prompt_flatten_append_turn]
+    exact lcp_append_left ps.flatten (turn_body ++ [])
+  have h_lcp_tail :
+      longestCommonPrefixLen ps.flatten (appendTurnTail ps turn_body hook_tail).flatten = ps.flatten.length := by
+    unfold appendTurnTail
+    rw [prompt_flatten_append_turn]
+    exact lcp_append_left ps.flatten (turn_body ++ hook_tail)
+  have h_inv_2u : prefixInvalidations false flags ≤ 2 * unreadBannerTurns flags := by
+    have hb := prefixInvalidations_bound false flags
+    simpa using hb
+  have h_init : ∀ xs : List Nat, unseenAskCount [] xs = xs.length := by
+    intro xs
+    induction xs with
+    | nil => rfl
+    | cons _ tl ih =>
+      simp [unseenAskCount, ih]
+      omega
+  have h_deliv_le : totalUnreadOnceDeliveries [] batches ≤ unique_asks.length := by
+    have hu := totalUnreadOnceDeliveries_le_unseen unique_asks [] batches h_sub
+    have h0 := h_init unique_asks
+    omega
+  refine ⟨h_lcp_quiet, h_inv_2u, fun hlt => by omega, h_lcp_tail,
+    by simp [totalAppendOnlyTailBytes, dedupDeliverTurn], ?_⟩
+  rw [totalAppendOnlyTailBytes_eq]
+  have h1 : totalUnreadOnceDeliveries [] batches * per_ask_bytes ≤
+      unique_asks.length * (3 * b_max) := Nat.mul_le_mul h_deliv_le h_per_ask
+  have h2 : unique_asks.length * (3 * b_max) = 3 * unique_asks.length * b_max := by
+    rw [← Nat.mul_assoc, Nat.mul_comm unique_asks.length 3]
+  omega
+
 /-- Two-tier trust-pin execution gate (`config.py` Tier A vs. Tier B). -/
 def tierBExecutionAdmitted (repo_toml_sha256 pinned_sha256 : Nat) : Bool :=
   decide (0 < pinned_sha256) && decide (repo_toml_sha256 = pinned_sha256)
@@ -222,15 +435,13 @@ theorem thm11a_two_tier_trust_pin_execution_safety
     · have h_d : decide (repo_toml_sha256 = pinned_sha256) = false := decide_eq_false h_ne
       simp [h_d]
 
-/-- Language-agnostic AST node classification enum (`conv-mesh-diag/v1`). -/
+/-- Language-agnostic AST node classification enum aligned with runtime `conv-mesh-diag/v1`. -/
 inductive AstNodeKind where
   | funcDef
   | asyncFuncDef
   | classDef
-  | rustImpl
-  | tsArrow
-  | goFunc
-  | cppDecl
+  | braceDecl
+  | unknown
   deriving DecidableEq, Repr
 
 /-- Raw in-memory AST span containing sensitive proprietary identifiers. -/
@@ -272,6 +483,13 @@ structure ScrubbedAstTrace where
   spans : List ScrubbedAstSpan
   deriving DecidableEq, Repr
 
+/-- Intermediate pure-structural AST outline released prior to zero-code rendering. -/
+structure ScrubbedOutline where
+  language_ext_id : Nat
+  line_ending_id : Nat
+  span_outline : List ScrubbedAstSpan
+  deriving DecidableEq, Repr
+
 /-- Pure numeric/enum projection of a single raw AST span (drops `raw_identifier`). -/
 def scrubSpanStrict (sp : RawAstSpan) : ScrubbedAstSpan :=
   { sym_index := sp.sym_index
@@ -281,12 +499,22 @@ def scrubSpanStrict (sp : RawAstSpan) : ScrubbedAstSpan :=
     end_line := sp.end_line
     nesting_depth := sp.nesting_depth }
 
-/-- Strict zero-code diagnostic projection (`conv-mesh-diag/v1`). -/
-def scrubFileStrict (f : RawAstFile) : ScrubbedAstTrace :=
+/-- Extract the delimited-release structural outline (language, EOL, numeric span geometry only). -/
+def extractOutline (f : RawAstFile) : ScrubbedOutline :=
   { language_ext_id := f.language_ext_id
     line_ending_id := f.line_ending_id
+    span_outline := f.spans.map scrubSpanStrict }
+
+/-- Render a structural outline into a zero-code `ScrubbedAstTrace` (`copied_source_bytes = 0`). -/
+def renderOutline (o : ScrubbedOutline) : ScrubbedAstTrace :=
+  { language_ext_id := o.language_ext_id
+    line_ending_id := o.line_ending_id
     copied_source_bytes := 0
-    spans := f.spans.map scrubSpanStrict }
+    spans := o.span_outline }
+
+/-- Strict zero-code diagnostic projection (`conv-mesh-diag/v1`) factored through `extractOutline`. -/
+def scrubFileStrict (f : RawAstFile) : ScrubbedAstTrace :=
+  renderOutline (extractOutline f)
 
 /-- Non-circular raw geometric equivalence of two raw AST spans (ignores `raw_identifier`). -/
 def SameRawSpanGeometry (s1 s2 : RawAstSpan) : Prop :=
@@ -340,7 +568,7 @@ theorem thm11b_zero_code_ast_scrub_noninterference
     (scrubFileStrict f1).copied_source_bytes = 0 := by
   rcases h_topo with ⟨h_lang, h_eol, h_spans⟩
   constructor
-  · unfold scrubFileStrict
+  · unfold scrubFileStrict renderOutline extractOutline
     rw [h_lang, h_eol, scrubSpans_eq_of_sameGeometry f1.spans f2.spans h_spans]
   · rfl
 
@@ -502,5 +730,137 @@ theorem thm11d_depth1_forest_and_tierB_precedence
     exact checkDepth1Edges_sound edges edges h_ok
   · unfold resolveTierB
     simp
+
+/-- Pure total character-prefix predicate for substring privacy auditing. -/
+def listHasPrefix : List Char → List Char → Bool
+  | _, [] => true
+  | [], _ :: _ => false
+  | a :: as, b :: bs => decide (a = b) && listHasPrefix as bs
+
+/-- Pure total contiguous-substring predicate over character lists. -/
+def listHasSubstr : List Char → List Char → Bool
+  | [], needle => needle.isEmpty
+  | h :: hs, needle => listHasPrefix (h :: hs) needle || listHasSubstr hs needle
+
+/-- True iff non-empty raw secret token `needle` occurs as a contiguous substring of `haystack`. -/
+def secretOccursIn (needle haystack : String) : Bool :=
+  !needle.isEmpty && listHasSubstr haystack.toList needle.toList
+
+/-- Emitted string fields carried by a scrubbed diagnostic bundle. -/
+def emittedBundleStrings (sb : ScrubbedDiagBundle) : List String :=
+  [sb.scrubbed_exc_name]
+
+/-- Raw secret tokens extracted from a diagnostic bundle (paths, usernames, source, raw identifiers). -/
+def secretTokensOf (b : RawDiagBundle) : List String :=
+  b.ast_file.raw_abs_path ::
+  b.ast_file.raw_username ::
+  b.ast_file.raw_source_body ::
+  b.ast_file.spans.map RawAstSpan.raw_identifier
+
+/-- Computable pre-export privacy self-audit verifying `copied_source_bytes = 0` and zero secret occurrences. -/
+def selfAuditPrivacy (secrets : List String) (sb : ScrubbedDiagBundle) : Bool :=
+  decide (sb.ast_trace.copied_source_bytes = 0) &&
+  (emittedBundleStrings sb).all (fun field =>
+    secrets.all (fun tok => !secretOccursIn tok field))
+
+private theorem listHasPrefix_self (cs : List Char) : listHasPrefix cs cs = true := by
+  induction cs with
+  | nil => rfl
+  | cons hd tl ih => simp [listHasPrefix, ih]
+
+private theorem listHasSubstr_self (cs : List Char) : listHasSubstr cs cs = true := by
+  cases cs with
+  | nil => rfl
+  | cons hd tl => simp [listHasSubstr, listHasPrefix_self]
+
+private theorem secretOccursIn_self (s : String) (h_ne : s.isEmpty = false) :
+    secretOccursIn s s = true := by
+  unfold secretOccursIn
+  simp [h_ne, listHasSubstr_self]
+
+private theorem sameGeometry_of_scrubSpans_eq (xs ys : List RawAstSpan)
+    (h_eq : xs.map scrubSpanStrict = ys.map scrubSpanStrict) :
+    SameRawSpansGeometry xs ys := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => trivial
+    | cons _ _ => simp at h_eq
+  | cons x xt ih =>
+    cases ys with
+    | nil => simp at h_eq
+    | cons y yt =>
+      simp only [List.map_cons, List.cons.injEq] at h_eq
+      rcases h_eq with ⟨h_hd, h_tl⟩
+      unfold scrubSpanStrict at h_hd
+      injection h_hd with h1 h2 h3 h4 h5 h6
+      exact ⟨⟨h1, h2, h3, h4, h5, h6⟩, ih yt h_tl⟩
+
+private theorem sameAstTopology_iff_extractOutline_eq (f1 f2 : RawAstFile) :
+    SameAstTopology f1 f2 ↔ extractOutline f1 = extractOutline f2 := by
+  constructor
+  · intro h_topo
+    rcases h_topo with ⟨h1, h2, h3⟩
+    unfold extractOutline
+    rw [h1, h2, scrubSpans_eq_of_sameGeometry f1.spans f2.spans h3]
+  · intro h_eq
+    unfold extractOutline at h_eq
+    injection h_eq with h1 h2 h3
+    exact ⟨h1, h2, sameGeometry_of_scrubSpans_eq f1.spans f2.spans h3⟩
+
+/--
+Theorem 11e (Delimited-Release Outline Factorization & `selfAuditPrivacy` Soundness):
+1. `scrubFileStrict` factors explicitly through `extractOutline` and `renderOutline`, and
+   low-security equivalence `SameAstTopology f1 f2` holds iff `extractOutline f1 = extractOutline f2`.
+2. `selfAuditPrivacy secrets sb = true` holds iff `sb.ast_trace.copied_source_bytes = 0` and
+   every secret token in `secrets` has zero substring occurrence in every emitted string field.
+3. For any non-allowlisted bundle `b` whose raw secrets do not occur inside `"ExternalException"`,
+   `selfAuditPrivacy (secretTokensOf b) (scrubBundleStrict b) = true` guarantees zero secret leakage.
+4. Any leaky bundle directly emitting a non-empty secret token `tok ∈ secrets` is rejected
+   (`selfAuditPrivacy secrets sb = false`).
+-/
+theorem thm11e_delimited_release_and_self_audit_sound
+    (f f1 f2 : RawAstFile)
+    (secrets : List String) (sb : ScrubbedDiagBundle) (b : RawDiagBundle) :
+    (scrubFileStrict f = renderOutline (extractOutline f)) ∧
+    (SameAstTopology f1 f2 ↔ extractOutline f1 = extractOutline f2) ∧
+    (selfAuditPrivacy secrets sb = true ↔
+      (sb.ast_trace.copied_source_bytes = 0 ∧
+        ∀ field ∈ emittedBundleStrings sb, ∀ tok ∈ secrets, secretOccursIn tok field = false)) ∧
+    (b.exc_allowlisted = false →
+      (∀ tok ∈ secretTokensOf b, secretOccursIn tok "ExternalException" = false) →
+      selfAuditPrivacy (secretTokensOf b) (scrubBundleStrict b) = true ∧
+      ∀ field ∈ emittedBundleStrings (scrubBundleStrict b),
+        ∀ tok ∈ secretTokensOf b, secretOccursIn tok field = false) ∧
+    (∀ tok ∈ secrets, tok.isEmpty = false → sb.scrubbed_exc_name = tok →
+      selfAuditPrivacy secrets sb = false) := by
+  have h_iff :
+      selfAuditPrivacy secrets sb = true ↔
+        (sb.ast_trace.copied_source_bytes = 0 ∧
+          ∀ field ∈ emittedBundleStrings sb, ∀ tok ∈ secrets, secretOccursIn tok field = false) := by
+    unfold selfAuditPrivacy
+    simp [Bool.and_eq_true, List.all_eq_true]
+  refine ⟨rfl, sameAstTopology_iff_extractOutline_eq f1 f2, h_iff, ?_, ?_⟩
+  · intro h_not_al h_disj
+    have h_zero : (scrubBundleStrict b).ast_trace.copied_source_bytes = 0 := rfl
+    have h_no_leak :
+        ∀ field ∈ emittedBundleStrings (scrubBundleStrict b),
+          ∀ tok ∈ secretTokensOf b, secretOccursIn tok field = false := by
+      intro field hf tok htok
+      unfold emittedBundleStrings scrubBundleStrict at hf
+      simp [h_not_al] at hf
+      subst hf
+      exact h_disj tok htok
+    exact ⟨by
+      unfold selfAuditPrivacy
+      simp [List.all_eq_true, h_zero]
+      exact h_no_leak, h_no_leak⟩
+  · intro tok htok h_ne h_eq
+    cases h_aud : selfAuditPrivacy secrets sb with
+    | false => rfl
+    | true =>
+      have h_sound := (h_iff.mp h_aud).2 sb.scrubbed_exc_name (by simp [emittedBundleStrings]) tok htok
+      rw [h_eq, secretOccursIn_self tok h_ne] at h_sound
+      cases h_sound
 
 end ConvMeshSpec

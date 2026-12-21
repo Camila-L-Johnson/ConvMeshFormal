@@ -1,9 +1,9 @@
 {
   "title": "conv-mesh: Formally Verified, Zero-Dependency Concurrency Control for Heterogeneous Multi-Agent Coding Environments",
-  "description": "Companion formal verification suite (ConvMeshSpec in zero-Mathlib Lean 4 v4.30.0), 19 dual-query Z3 5.1.0 SMT audits, 4-axis clean-room benchmark diagnostics, static HTML5/SVG proof blueprint, and manuscript sources for conv-mesh v1.2.0.",
+  "description": "Companion formal verification suite (ConvMeshSpec v1.3.0 in zero-Mathlib Lean 4 v4.30.0: 8 domain modules, 7,516/7,688 LOC, 40 primary / 135 source theorems, native trace_monitor), 29 tri-query Z3 5.1.0 SMT audits (87 queries, k=4 BMC), cross-OS Windows/Linux + live NATS JetStream benchmark and trace_monitor diagnostics, static 40-node HTML5/SVG proof blueprint, and manuscript sources for conv-mesh v1.2.2.",
   "license": "Apache-2.0",
   "upload_type": "software",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "creators": [
     {
       "name": "Johnson, Camila L.",

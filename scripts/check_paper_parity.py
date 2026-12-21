@@ -30,6 +30,8 @@ DOMAIN_MODULES = [
     "MergeQueueAndDelegation.lean",
     "NatsRefinement.lean",
     "MailboxCacheAndTrust.lean",
+    "CoupledProductAutomaton.lean",
+    "TraceMonitor.lean",
     "Witnesses.lean",
 ]
 
@@ -46,7 +48,7 @@ FORBIDDEN_LEAN_TOKEN_RE = re.compile(
 )
 
 OPSEC_RE = re.compile(
-    r"(?:c:/users/|c:\\users\\|/mnt/c/users/|/home/[a-z0-9_.-]+/|/users/[a-z0-9_.-]+/)",
+    r"(?:c:/users/|c:\\users\\|/mnt/c/users/|/home/[a-z0-9_.-]+/|/users/[a-z0-9_.-]+/|\b(?:GATE-\d{2}|LB-TRAP-\d{2}|GAP-\d{2}|EXP-\d{3}[A-Z]?|P[12]-R\d+-Q\d{2}|Q\d{2})\b)",
     re.I,
 )
 
@@ -218,6 +220,8 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
     tex_path = root / "paper" / "main.tex"
     bib_path = root / "paper" / "references.bib"
     bench_path = root / "diagnostics" / "bench_report.json"
+    linux_bench_path = root / "diagnostics" / "bench_report_linux.json"
+    monitor_path = root / "diagnostics" / "trace_monitor_report.json"
     z3_path = root / "diagnostics" / "z3_crosscheck_report.json"
     fig_dir = root / "paper" / "figures"
     bp_dir = root / "blueprint"
@@ -227,8 +231,8 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
         errors.append("Missing lean4/ConvMeshSpec.lean")
     else:
         barrel_txt = barrel_p.read_text(encoding="utf-8")
-        if "v1.2.0" not in barrel_txt or "v1.1.1" in barrel_txt or "v1.1.0" in barrel_txt:
-            errors.append("lean4/ConvMeshSpec.lean version banner must be v1.2.0")
+        if "v1.3.0" not in barrel_txt or "v1.2.0" in barrel_txt or "v1.1.1" in barrel_txt or "v1.1.0" in barrel_txt:
+            errors.append("lean4/ConvMeshSpec.lean version banner must be v1.3.0")
     # 1. Lean 4 audited declarations, exact LOC, and forbidden escape-hatch scan
     audited, ax_errs = parse_audited_decls(lean_dir / "AxiomCheck.lean")
     errors.extend(ax_errs)
@@ -251,6 +255,18 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
     domain_loc = sum(module_loc.values())
     axiom_loc = len((lean_dir / "AxiomCheck.lean").read_text(encoding="utf-8").splitlines())
     combined_loc = domain_loc + axiom_loc
+    tm_main_path = root / "lean4" / "TraceMonitorMain.lean"
+    tm_main_loc = 0
+    if not tm_main_path.is_file():
+        errors.append("Missing lean4/TraceMonitorMain.lean")
+    else:
+        tm_raw = tm_main_path.read_text(encoding="utf-8")
+        tm_main_loc = len(tm_raw.splitlines())
+        m_tm_forb = FORBIDDEN_LEAN_TOKEN_RE.search(strip_lean_comments(tm_raw))
+        if m_tm_forb:
+            errors.append(f"Forbidden Lean token '{m_tm_forb.group(1)}' in TraceMonitorMain.lean")
+    if len(audited) != 40:
+        errors.append(f"Expected 40 primary audited declarations in AxiomCheck.lean, found {len(audited)}")
 
     # 2. Bijective Lean <-> main.tex declaration check
     tex_raw = tex_path.read_text(encoding="utf-8")
@@ -265,8 +281,11 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
     if extra_in_tex:
         errors.append(f"main.tex \\leanid declarations not in AxiomCheck.lean: {extra_in_tex}")
 
-    # 3. Row-by-row Table tab:rosetta LOC & accurate abstract word count
+    # 3. Row-by-row Table tab:rosetta LOC, inline AxiomCheck LOC & accurate abstract word count
     errors.extend(check_table_rosetta_rows(tex_clean, module_loc, domain_loc, combined_loc))
+    for m_ax in re.finditer(r"\b(\d{2,4})(?:-|\s+)LOC\s+(?:in\s+)?\\(?:texttt|code)\{AxiomCheck\.lean\}", tex_clean):
+        if int(m_ax.group(1)) != axiom_loc:
+            errors.append(f"Stale inline AxiomCheck.lean LOC '{m_ax.group(0)}' in main.tex (expected {axiom_loc})")
 
     m_abs = re.search(r"\\begin\{abstract\}(.*?)\\medskip", tex_clean, re.S)
     if not m_abs:
@@ -298,8 +317,19 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
         m_ap = re.search(r"\barchiveprefix\s*=\s*\{([^}]+)\}", ebody, re.I)
         if m_ap and m_ap.group(1).strip() != "arXiv":
             errors.append(f"BibTeX @misc entry '{ekey}' archiveprefix must be 'arXiv', got {m_ap.group(1)!r}")
+    bbl_path = root / "paper" / "main.bbl"
+    if bbl_path.is_file():
+        bbl_raw = bbl_path.read_text(encoding="utf-8", errors="replace")
+        if "???" in bbl_raw:
+            errors.append("paper/main.bbl contains unresolved '???'")
+        bbl_keys = set(re.findall(r"\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}", bbl_raw))
+        if bbl_keys != bib_keys:
+            errors.append(
+                f"Stale paper/main.bbl keys mismatch references.bib: "
+                f"missing={sorted(bib_keys - bbl_keys)}, extra={sorted(bbl_keys - bib_keys)}"
+            )
 
-    # 5. Committed benchmark & full 19-audit Z3 report parity
+    # 5. Committed benchmark (Windows + Linux/NATS), live trace_monitor & full 29-audit Z3 report parity
     bench = json.loads(bench_path.read_text(encoding="utf-8"))
     z3_rep = json.loads(z3_path.read_text(encoding="utf-8"))
     if not bench.get("ok"):
@@ -315,10 +345,10 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
             f"Expected Z3 k_step_bmc_depth >= 4, found {z3_rep.get('k_step_bmc_depth')}"
         )
     z3_audits = z3_rep.get("audits", [])
-    if int(z3_rep.get("audit_count", 0)) != 19 or len(z3_audits) != 19:
-        errors.append(f"Expected 19 Z3 audits, found {len(z3_audits)}")
-    if int(z3_rep.get("query_count", 0)) != 57:
-        errors.append(f"Expected 57 Z3 queries, found {z3_rep.get('query_count')}")
+    if int(z3_rep.get("audit_count", 0)) != 29 or len(z3_audits) != 29:
+        errors.append(f"Expected 29 Z3 audits, found {len(z3_audits)}")
+    if int(z3_rep.get("query_count", 0)) != 87:
+        errors.append(f"Expected 87 Z3 queries, found {z3_rep.get('query_count')}")
     z3_covered_thms: Set[str] = set()
     for rec in z3_audits:
         if (
@@ -342,6 +372,9 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
     rw = a1.get("profile_a_rw_occ_ms")
     max_row = a2["scaling"][-1]
     mq = a2["worktree_merge_queue"]
+    reap = a2["stale_pid_fencing_recovery"]
+    if int(reap.get("reap_n", 0)) < 20:
+        errors.append(f"bench_report.json expected reap_n >= 20, found {reap.get('reap_n')}")
     bench_needles = [
         f"n={a1['spawn_trials']}",
         f"{ro['p50']:.3f}",
@@ -351,7 +384,7 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
         f"{a1['inproc_pretool_ms']['p50']:.3f}",
         f"{a2['total_unguarded_lost_updates']}",
         f"{max_row['occ_wall_ms']:,.3f}",
-        f"{a2['stale_pid_fencing_recovery']['reap_ms']:.3f}",
+        f"{reap['reap_ms']:.3f}",
         f"{mq['mean_merge_ms']:,.3f}",
         f"{a3['conv_mesh']['prefix_preserved_turns_pct']:.1f}",
         f"{a3['context_byte_reduction_pct']:.2f}",
@@ -365,14 +398,103 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
         bench_needles.append(f"{mq['merged_ok']}/{mq['total_expected_merges']}")
     if "control_blocked_while_tainted" in a4:
         bench_needles.append(f"{a4['control_blocked_while_tainted']}/{a4['subsequent_workers_tested']}")
-    if isinstance(a3.get("naive_gossip"), dict) and "total_injected_bytes" in a3["naive_gossip"]:
-        bench_needles.append(f"{int(a3['naive_gossip']['total_injected_bytes']):,}")
+    ng = a3.get("naive_hook_gossip")
+    if not isinstance(ng, dict) or "injected_chars" not in ng:
+        errors.append("bench_report.json missing axis3_kv_cache_preservation.naive_hook_gossip.injected_chars")
+    else:
+        bench_needles.append(f"{int(ng['injected_chars']):,}")
     for needle in bench_needles:
         if needle not in tex_clean:
             errors.append(f"Benchmark value '{needle}' missing from main.tex")
-    for stale_tok in ("sub-50", "48.687", "54.643"):
+
+    linux_bench_ok = False
+    if not linux_bench_path.is_file():
+        errors.append("Missing diagnostics/bench_report_linux.json")
+    else:
+        lbench = json.loads(linux_bench_path.read_text(encoding="utf-8"))
+        if not lbench.get("ok"):
+            errors.append("bench_report_linux.json ok != true")
+        la1 = lbench.get("axis1_hook_startup", {})
+        la2 = lbench.get("axis2_concurrency_scaling", {})
+        la2e = lbench.get("axis2e_nats_jetstream", {})
+        if int(la2.get("total_split_brain_events", -1)) != 0:
+            errors.append("bench_report_linux.json total_split_brain_events != 0")
+        if not isinstance(la2e, dict) or not la2e:
+            errors.append("bench_report_linux.json missing axis2e_nats_jetstream")
+        else:
+            if int(la2e.get("occ_split_brain_events", -1)) != 0:
+                errors.append("bench_report_linux.json axis2e_nats_jetstream occ_split_brain_events != 0")
+            if not la2e.get("parent_clear_rejected_all") or not la2e.get("writeahead_recovered_all"):
+                errors.append("bench_report_linux.json axis2e_nats_jetstream write-ahead taint checks did not all pass")
+            l_max = la2["scaling"][-1]
+            lmq = la2["worktree_merge_queue"]
+            linux_needles = [
+                f"{la1['default_python_ms']['p50']:.3f}",
+                f"{la1['inproc_pretool_ms']['p50']:.3f}",
+                f"{la1['profile_a_ro_ms']['p50']:.3f}",
+                f"{l_max['occ_wall_ms']:,.3f}",
+                f"{l_max['cold_init_occ_wall_ms']['median']:,.3f}",
+                f"{la2['stale_pid_fencing_recovery']['reap_ms']:.3f}",
+                f"{lmq['total_wall_ms']:,.3f}",
+                f"{lmq['mean_merge_ms']:,.3f}",
+                f"{la2e['slot_claim_release_median_ms']:.3f}",
+                f"{la2e['writeahead_taint_reconcile_median_ms']:.3f}",
+                f"{la2e['parent_clear_rejected_while_child_tainted']}/{la2e['writeahead_taint_reconcile_n']}",
+                f"{la2e['occ_wave_median_ms']:.3f}",
+            ]
+            for needle in linux_needles:
+                if needle not in tex_clean:
+                    errors.append(f"Linux/NATS benchmark value '{needle}' missing from main.tex")
+            linux_bench_ok = bool(lbench.get("ok"))
+
+    trace_monitor_ok = False
+    if not monitor_path.is_file():
+        errors.append("Missing diagnostics/trace_monitor_report.json")
+    else:
+        tm_rep = json.loads(monitor_path.read_text(encoding="utf-8"))
+        if not tm_rep.get("ok") or not tm_rep.get("all_passed"):
+            errors.append("trace_monitor_report.json ok/all_passed != true")
+        w_tr = tm_rep.get("windows_live_trace", {})
+        l_tr = tm_rep.get("linux_nats_live_trace", {})
+        tampers = tm_rep.get("negative_tamper_checks", [])
+        if not (w_tr.get("ok") and w_tr.get("all_states_safe") and w_tr.get("exit_code") == 0 and int(w_tr.get("checked_steps", 0)) > 0):
+            errors.append("trace_monitor_report.json windows_live_trace failed")
+        if not (l_tr.get("ok") and l_tr.get("all_states_safe") and l_tr.get("exit_code") == 0 and int(l_tr.get("checked_steps", 0)) > 0):
+            errors.append("trace_monitor_report.json linux_nats_live_trace failed")
+        if len(tampers) < 2:
+            errors.append(f"trace_monitor_report.json expected >= 2 negative_tamper_checks, found {len(tampers)}")
+        for tc in tampers:
+            if tc.get("ok") is not False or tc.get("all_states_safe") is not False or int(tc.get("exit_code", 0)) == 0 or tc.get("reason") != "STEP_GUARD_VIOLATION":
+                errors.append(f"trace_monitor_report.json negative tamper check '{tc.get('name')}' did not reject cleanly")
+        tex_unesc = tex_clean.replace(r"\_", "_")
+        tm_needles = [
+            f"{w_tr.get('checked_steps')}/{w_tr.get('checked_steps')}",
+            f"{float(w_tr.get('elapsed_ms', 0.0)):.3f}",
+            f"{float(l_tr.get('elapsed_ms', 0.0)):.3f}",
+            f"{len(tampers)}/{len(tampers)}",
+            "STEP_GUARD_VIOLATION",
+        ]
+        for needle in tm_needles:
+            if needle not in tex_unesc:
+                errors.append(f"Trace monitor value '{needle}' missing from main.tex")
+        trace_monitor_ok = bool(tm_rep.get("ok") and tm_rep.get("all_passed"))
+
+    for stale_tok in (
+        "sub-50",
+        "48.687",
+        "54.643",
+        "63.870",
+        "69.993",
+        "115.097",
+        "15.898",
+        "261.468",
+        "464.568",
+        "1,842.386",
+        "4,833",
+        "4,998",
+    ):
         if stale_tok in tex_clean:
-            errors.append(f"Stale v1.1.1 metric token '{stale_tok}' found in main.tex")
+            errors.append(f"Stale pre-v1.3.0 metric token '{stale_tok}' found in main.tex")
     tex_first5 = "\n".join(tex_raw.splitlines()[:5])
     if r"\pdfoutput=1" not in tex_first5:
         errors.append("paper/main.tex missing \\pdfoutput=1 within first 5 lines for arXiv AutoTeX")
@@ -388,7 +510,7 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
         if f"figures/{fname}" not in tex_clean:
             errors.append(f"Figure not included in main.tex: figures/{fname}")
 
-    # 7. Static HTML5 + SVG proof blueprint presence & 23-node coverage
+    # 7. Static HTML5 + SVG proof blueprint presence & 40-node coverage
     bp_html = bp_dir / "index.html"
     bp_svg = bp_dir / "dependency_graph.svg"
     if not bp_html.is_file() or not bp_svg.is_file():
@@ -425,7 +547,7 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
                 errors.append(f"SVG pill text overflow ({est_w:.1f}px > {pill_w - 12.0:.1f}px): {lbl}")
 
     # 8. Cross-document metadata parity (README.md, PROOF_WALKTHROUGH.md, CITATION.cff, LICENSE, SECURITY.md, .zenodo.json)
-    expected_ver = "1.2.0"
+    expected_ver = "1.3.0"
     doc_expect = {
         "README.md": [
             f"v{expected_ver}",
@@ -433,8 +555,11 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
             f"{combined_loc:,}",
             f"{axiom_loc}",
             f"{source_thms}",
-            "19/19",
+            "40",
+            "29/29",
+            "87",
             "9/9",
+            "trace_monitor",
             "test_conv_mesh_formal_parity.py",
         ],
         "PROOF_WALKTHROUGH.md": [
@@ -442,11 +567,14 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
             f"{domain_loc:,}",
             f"{combined_loc:,}",
             f"{axiom_loc}",
-            "19/19",
+            "40/40",
+            "29/29",
             "9/9",
+            "trace_monitor",
             *[f"{module_loc[m]}" for m in DOMAIN_MODULES],
         ],
-        "CITATION.cff": [f'version: "{expected_ver}"', f"{domain_loc:,}", f"{combined_loc:,}", "19 dual-query Z3"],
+        "CITATION.cff": [f'version: "{expected_ver}"', f"{domain_loc:,}", f"{combined_loc:,}", "29 tri-query Z3"],
+        "SECURITY.md": ["9 automated", "tri-query"],
     }
     for doc_name, needles in doc_expect.items():
         dp = root / doc_name
@@ -493,31 +621,40 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
             init_p = cm_root / "src" / "conv_mesh" / "__init__.py"
             pj_p = cm_root / "plugin_bundle" / "plugin.json"
             bench_py = cm_root / "benchmarks" / "run_benchmarks.py"
-            expected_minor_prefix = ".".join(expected_ver.split(".")[:2]) + "."
-            minor_series_re = re.compile(rf"^{re.escape(expected_minor_prefix)}\d+$")
+            min_cm_ver = (1, 2, 2)
+
+            def _parse_semver(v: str) -> Optional[Tuple[int, int, int]]:
+                m = re.match(r"^(\d+)\.(\d+)\.(\d+)$", v.strip())
+                return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+
+            pp_ver = ""
             if not pp_p.is_file():
                 errors.append("Cross-repo miss: ConvMesh pyproject.toml not found")
             else:
                 pp_ver = str((tomllib.loads(pp_p.read_text(encoding="utf-8")).get("project") or {}).get("version") or "")
-                if not minor_series_re.match(pp_ver):
+                parsed_pp = _parse_semver(pp_ver)
+                if parsed_pp is None or parsed_pp < min_cm_ver:
                     errors.append(
-                        f"Cross-repo version mismatch in ConvMesh pyproject.toml: {pp_ver!r} not in {expected_minor_prefix}x"
+                        f"Cross-repo version mismatch in ConvMesh pyproject.toml: {pp_ver!r} < 1.2.2"
                     )
             init_ver = ""
             if init_p.is_file():
                 m_init = re.search(r'^__version__\s*=\s*"([^"]+)"', init_p.read_text(encoding="utf-8"), re.M)
                 init_ver = m_init.group(1) if m_init else ""
-            if not init_ver or not minor_series_re.match(init_ver):
+            parsed_init = _parse_semver(init_ver)
+            if parsed_init is None or parsed_init < min_cm_ver:
                 errors.append(
-                    f"Cross-repo version mismatch in ConvMesh __init__.py: {init_ver!r} not in {expected_minor_prefix}x"
+                    f"Cross-repo version mismatch in ConvMesh __init__.py: {init_ver!r} < 1.2.2"
                 )
+            pj_ver = ""
             if not pj_p.is_file():
                 errors.append("Cross-repo miss: ConvMesh plugin_bundle/plugin.json not found")
             else:
                 pj_ver = str(json.loads(pj_p.read_text(encoding="utf-8")).get("version") or "")
-                if not minor_series_re.match(pj_ver):
+                parsed_pj = _parse_semver(pj_ver)
+                if parsed_pj is None or parsed_pj < min_cm_ver:
                     errors.append(
-                        f"Cross-repo version mismatch in ConvMesh plugin.json: {pj_ver!r} not in {expected_minor_prefix}x"
+                        f"Cross-repo version mismatch in ConvMesh plugin.json: {pj_ver!r} < 1.2.2"
                     )
             if pp_p.is_file() and pj_p.is_file() and init_ver and not (pp_ver == init_ver == pj_ver):
                 errors.append(
@@ -565,6 +702,7 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
         "domain_lean_loc": domain_loc,
         "axiom_check_loc": axiom_loc,
         "combined_lean_loc": combined_loc,
+        "trace_monitor_main_loc": tm_main_loc,
         "module_loc": module_loc,
         "abstract_words": abs_words,
         "z3_audits": len(z3_audits),
@@ -572,6 +710,8 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
         "cited_entries": len(cited_keys),
         "figures_verified": figs_ok,
         "blueprint_verified": bp_html.is_file() and bp_svg.is_file(),
+        "linux_bench_verified": linux_bench_ok,
+        "trace_monitor_verified": trace_monitor_ok,
         "conv_mesh_cross_repo_verified": conv_mesh_checked,
         "errors": errors,
     }
