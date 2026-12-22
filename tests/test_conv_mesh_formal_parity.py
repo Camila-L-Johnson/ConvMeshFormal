@@ -28,8 +28,11 @@ class TestConvMeshFormalParityAndHardening(unittest.TestCase):
         self.assertEqual(res["audited_decls_count"], 40)
         self.assertEqual(res["source_thms_count"], 135)
         self.assertEqual(res["domain_lean_loc"], 7516)
-        self.assertEqual(res["axiom_check_loc"], 172)
-        self.assertEqual(res["combined_lean_loc"], 7688)
+        self.assertEqual(res["axiom_check_loc"], 178)
+        self.assertEqual(res["combined_lean_loc"], 7694)
+        neg_txt = (ROOT / "scripts" / "run_axiom_negative_tests.py").read_text(encoding="utf-8")
+        for vec in ("unsafe_def", "impl_by_def", "extern_def"):
+            self.assertIn(vec, neg_txt)
         self.assertEqual(res["trace_monitor_main_loc"], 328)
         self.assertEqual(res["z3_audits"], 29)
         self.assertEqual(res["bib_entries"], res["cited_entries"])

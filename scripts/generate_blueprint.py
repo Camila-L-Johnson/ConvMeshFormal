@@ -408,7 +408,7 @@ def _build_svg(
     )
     parts.append(
         f'    <text class="mod-sub" x="640" y="928" text-anchor="middle">'
-        f'Zero Mathlib | Standard Axioms Only [propext, Classical.choice, Quot.sound] | {len(nodes)}/{len(nodes)} Primary Decls | 9/9 Negative Injections + Mutation-Kill</text>'
+        f'Zero Mathlib | Standard Axioms Only [propext, Classical.choice, Quot.sound] | {len(nodes)}/{len(nodes)} Primary Decls | 12/12 Negative Injections + Mutation-Kill</text>'
     )
     parts.append("  </g>")
     parts.append('  <path class="edge" stroke="#D55E00" marker-end="url(#arr-orange)" d="M 640 840 L 640 872"/>')
@@ -517,7 +517,7 @@ def _build_html(
             f'      <div class="kpi"><strong>{len(nodes)}/{len(nodes)}</strong><span>Primary Lean 4 Decls</span></div>',
             f'      <div class="kpi"><strong>{z3_count}/{z3_count}</strong><span>Tri-Query Z3 Audits ({z3_queries} Queries)</span></div>',
             f'      <div class="kpi"><strong>{domain_loc:,} LOC</strong><span>8 Domain Modules (+{axiom_loc} Audit = {total_loc:,})</span></div>',
-            '      <div class="kpi"><strong>9/9 + 1</strong><span>Hostile Injections + Mutation-Kill</span></div>',
+            '      <div class="kpi"><strong>12/12 + 1</strong><span>Hostile Injections + Mutation-Kill</span></div>',
             "    </section>",
             '    <section class="graph-wrap">',
             "      <h2>Module &amp; Theorem Dependency DAG (8 Domain Modules &rarr; AxiomCheck)</h2>",

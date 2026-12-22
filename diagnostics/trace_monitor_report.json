@@ -4,19 +4,21 @@
   "binary": "ConvMeshSpec/TraceMonitor.lean (Lean 4 v4.30.0 zero-Mathlib)",
   "windows_live_trace": {
     "ok": true,
-    "checked_steps": 31,
+    "checked_steps": 32,
     "all_states_safe": true,
     "failed_step": null,
     "exit_code": 0,
-    "elapsed_ms": 25.528
+    "elapsed_ms": 8.602,
+    "expect_state_checkpoints": 16
   },
   "linux_nats_live_trace": {
     "ok": true,
-    "checked_steps": 31,
+    "checked_steps": 32,
     "all_states_safe": true,
     "failed_step": null,
     "exit_code": 0,
-    "elapsed_ms": 20.956
+    "elapsed_ms": 3.224,
+    "expect_state_checkpoints": 16
   },
   "negative_tamper_checks": [
     {
@@ -27,7 +29,7 @@
       "failed_step": 9,
       "reason": "STEP_GUARD_VIOLATION",
       "exit_code": 1,
-      "elapsed_ms": 21.787
+      "elapsed_ms": 2.371
     },
     {
       "name": "coupled_merge_commit_safestop_threshold",
@@ -37,7 +39,17 @@
       "failed_step": 7,
       "reason": "STEP_GUARD_VIOLATION",
       "exit_code": 1,
-      "elapsed_ms": 20.989
+      "elapsed_ms": 3.018
+    },
+    {
+      "name": "expect_state_readback_mismatch",
+      "ok": false,
+      "checked_steps": 7,
+      "all_states_safe": false,
+      "failed_step": 7,
+      "reason": "STATE_MISMATCH",
+      "exit_code": 1,
+      "elapsed_ms": 2.238
     }
   ]
 }

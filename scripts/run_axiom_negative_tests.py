@@ -2,12 +2,12 @@
 """
 scripts/run_axiom_negative_tests.py
 ===================================
-Automated 9-vector hostile-injection negative test suite for
+Automated 12-vector hostile-injection negative test suite for
 `lean4/ConvMeshSpec/AxiomCheck.lean` plus a Lean 4 mutation-kill check
 verifying that `drainAdmitted st = true` is load-bearing in
 `TreeStep.claim_drain` (`HierarchicalSlotsAndHealth.lean`).
 
-Feeds 9 distinct hostile Lean 4 snippets spliced cleanly at root scope right
+Feeds 12 distinct hostile Lean 4 snippets spliced cleanly at root scope right
 before `#verify_standard_axioms` into `lake env lean -DwarningAsError=true --stdin`
 and requires EVERY hostile injection to fail elaboration with the exact
 expected `AUDIT FAILED:` diagnostic (never a syntax error).
@@ -71,6 +71,21 @@ HOSTILE_VECTORS: List[Tuple[str, str, str]] = [
         "aux_sorry_sneak",
         "theorem _aux_sorry : False := sorry\n",
         "AUDIT FAILED: theorem/lemma '_aux_sorry'",
+    ),
+    (
+        "unsafe_def",
+        "namespace ConvMeshSpec\nunsafe def rogue_unsafe : Nat := 0\nend ConvMeshSpec\n",
+        "AUDIT FAILED: unsafe declaration",
+    ),
+    (
+        "impl_by_def",
+        "namespace ConvMeshSpec\ndef rogue_impl_target : Nat := 1\n@[implemented_by rogue_impl_target] def rogue_impl_by : Nat := 0\nend ConvMeshSpec\n",
+        "AUDIT FAILED: @[implemented_by] override",
+    ),
+    (
+        "extern_def",
+        "namespace ConvMeshSpec\n@[extern \"rogue_c_fn\"] def rogue_extern : Nat := 0\nend ConvMeshSpec\n",
+        "AUDIT FAILED: @[extern] override",
     ),
 ]
 

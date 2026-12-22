@@ -161,6 +161,9 @@ def parse_audited_decls(axiom_path: Path) -> Tuple[List[str], List[str]]:
             errors.append(f"Unexpected allowedAxioms: {allowed}")
     if "#verify_standard_axioms" not in clean:
         errors.append("Missing active #verify_standard_axioms invocation")
+    for tok in ("isUnsafe", "getImplementedBy?", "isExtern"):
+        if tok not in clean:
+            errors.append(f"AxiomCheck.lean missing fail-closed compiler-override check '{tok}'")
     m_decls = re.search(r"def\s+auditedDecls\s*:\s*List\s+Name\s*:=\s*\[(.*?)\]", clean, re.S)
     if not m_decls:
         errors.append("Missing auditedDecls list in AxiomCheck.lean")
@@ -392,8 +395,15 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
     ]
     if isinstance(rw, dict):
         bench_needles.append(f"{rw['p50']:.3f}")
+    no_opt = a1.get("profile_a_ro_no_opt_ms")
+    if isinstance(no_opt, dict):
+        bench_needles.append(f"{no_opt['p50']:.3f}")
     if isinstance(max_row.get("cold_init_occ_wall_ms"), dict):
         bench_needles.append(f"{max_row['cold_init_occ_wall_ms']['median']:,.3f}")
+    if isinstance(max_row.get("os_filelock_wall_ms"), dict):
+        bench_needles.append(f"{max_row['os_filelock_wall_ms']['median']:,.3f}")
+    if int(a2.get("total_os_filelock_lost_updates", -1)) != 0:
+        errors.append("bench_report.json total_os_filelock_lost_updates != 0")
     if "total_expected_merges" in mq:
         bench_needles.append(f"{mq['merged_ok']}/{mq['total_expected_merges']}")
     if "control_blocked_while_tainted" in a4:
@@ -432,8 +442,10 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
                 f"{la1['default_python_ms']['p50']:.3f}",
                 f"{la1['inproc_pretool_ms']['p50']:.3f}",
                 f"{la1['profile_a_ro_ms']['p50']:.3f}",
+                f"{la1['profile_a_ro_no_opt_ms']['p50']:.3f}",
                 f"{l_max['occ_wall_ms']:,.3f}",
                 f"{l_max['cold_init_occ_wall_ms']['median']:,.3f}",
+                f"{l_max['os_filelock_wall_ms']['median']:,.3f}",
                 f"{la2['stale_pid_fencing_recovery']['reap_ms']:.3f}",
                 f"{lmq['total_wall_ms']:,.3f}",
                 f"{lmq['mean_merge_ms']:,.3f}",
@@ -442,6 +454,8 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
                 f"{la2e['parent_clear_rejected_while_child_tainted']}/{la2e['writeahead_taint_reconcile_n']}",
                 f"{la2e['occ_wave_median_ms']:.3f}",
             ]
+            if int(la2.get("total_os_filelock_lost_updates", -1)) != 0:
+                errors.append("bench_report_linux.json total_os_filelock_lost_updates != 0")
             for needle in linux_needles:
                 if needle not in tex_clean:
                     errors.append(f"Linux/NATS benchmark value '{needle}' missing from main.tex")
@@ -461,11 +475,15 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
             errors.append("trace_monitor_report.json windows_live_trace failed")
         if not (l_tr.get("ok") and l_tr.get("all_states_safe") and l_tr.get("exit_code") == 0 and int(l_tr.get("checked_steps", 0)) > 0):
             errors.append("trace_monitor_report.json linux_nats_live_trace failed")
-        if len(tampers) < 2:
-            errors.append(f"trace_monitor_report.json expected >= 2 negative_tamper_checks, found {len(tampers)}")
+        if int(w_tr.get("expect_state_checkpoints", 0)) < 15 or int(l_tr.get("expect_state_checkpoints", 0)) < 15:
+            errors.append("trace_monitor_report.json expected >= 15 live EXPECT_STATE checkpoints on both OS traces")
+        if len(tampers) < 3:
+            errors.append(f"trace_monitor_report.json expected >= 3 negative_tamper_checks, found {len(tampers)}")
         for tc in tampers:
-            if tc.get("ok") is not False or tc.get("all_states_safe") is not False or int(tc.get("exit_code", 0)) == 0 or tc.get("reason") != "STEP_GUARD_VIOLATION":
+            if tc.get("ok") is not False or tc.get("all_states_safe") is not False or int(tc.get("exit_code", 0)) == 0 or tc.get("reason") not in ("STEP_GUARD_VIOLATION", "STATE_MISMATCH"):
                 errors.append(f"trace_monitor_report.json negative tamper check '{tc.get('name')}' did not reject cleanly")
+        if not any(tc.get("reason") == "STATE_MISMATCH" for tc in tampers):
+            errors.append("trace_monitor_report.json missing STATE_MISMATCH negative tamper check")
         tex_unesc = tex_clean.replace(r"\_", "_")
         tm_needles = [
             f"{w_tr.get('checked_steps')}/{w_tr.get('checked_steps')}",
@@ -473,6 +491,7 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
             f"{float(l_tr.get('elapsed_ms', 0.0)):.3f}",
             f"{len(tampers)}/{len(tampers)}",
             "STEP_GUARD_VIOLATION",
+            "STATE_MISMATCH",
         ]
         for needle in tm_needles:
             if needle not in tex_unesc:
@@ -481,6 +500,7 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
 
     for stale_tok in (
         "sub-50",
+        "16.9",
         "48.687",
         "54.643",
         "63.870",
@@ -558,7 +578,7 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
             "40",
             "29/29",
             "87",
-            "9/9",
+            "12/12",
             "trace_monitor",
             "test_conv_mesh_formal_parity.py",
         ],
@@ -569,12 +589,12 @@ def check_parity(root: Path, *, conv_mesh_root: Optional[Path] = None) -> Dict[s
             f"{axiom_loc}",
             "40/40",
             "29/29",
-            "9/9",
+            "12/12",
             "trace_monitor",
             *[f"{module_loc[m]}" for m in DOMAIN_MODULES],
         ],
         "CITATION.cff": [f'version: "{expected_ver}"', f"{domain_loc:,}", f"{combined_loc:,}", "29 tri-query Z3"],
-        "SECURITY.md": ["9 automated", "tri-query"],
+        "SECURITY.md": ["12 automated", "tri-query"],
     }
     for doc_name, needles in doc_expect.items():
         dp = root / doc_name

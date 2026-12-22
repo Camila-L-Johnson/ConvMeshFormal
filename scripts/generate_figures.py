@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT_DIR = ROOT / "paper" / "figures"
 BENCH_PATH = ROOT / "diagnostics" / "bench_report.json"
 Z3_PATH = ROOT / "diagnostics" / "z3_crosscheck_report.json"
+TM_PATH = ROOT / "diagnostics" / "trace_monitor_report.json"
 AXIOM_PATH = ROOT / "lean4" / "ConvMeshSpec" / "AxiomCheck.lean"
 
 BLANK_META = {"Creator": "", "Producer": "", "Title": "", "Author": ""}
@@ -312,6 +313,7 @@ def build_fig0(
     domain_loc: int,
     z3_count: int,
     z3_version: str,
+    tm_label: str,
 ) -> Path:
     fig, (axL, axR) = plt.subplots(1, 2, figsize=(10.8, 5.55), gridspec_kw={"width_ratios": [1.10, 1.08]})
     for ax in (axL, axR):
@@ -439,7 +441,7 @@ def build_fig0(
         0.365,
         0.42,
         0.115,
-        "Native trace_monitor Bin\n31+31 Live Steps Safe;\n2/2 Tamper Rej. (328 LOC)",
+        f"Native trace_monitor Bin\n{tm_label}",
         fc="#F4F6F9",
         ec=C_GRAY,
         fontsize=6.5,
@@ -486,7 +488,7 @@ def build_fig0(
         0.02,
         0.94,
         0.13,
-        f"AxiomCheck.lean (Module-Provenance) + Z3 {z3_version} ({z3_count} Audits)\nZero Mathlib | Standard Axioms | 9/9 Hostile Rejected + Mutation-Kill",
+        f"AxiomCheck.lean (Module-Provenance) + Z3 {z3_version} ({z3_count} Audits)\nZero Mathlib | Standard Axioms | 12/12 Hostile Rejected + Mutation-Kill",
         fc=C_BG_ORANGE,
         ec=C_ORANGE,
         fontsize=6.9,
@@ -500,11 +502,12 @@ def build_fig0(
 def build_fig1(out_dir: Path, bench: Dict[str, Any]) -> Path:
     a1 = bench["axis1_hook_startup"]
     ro = a1.get("profile_a_ro_ms", a1["profile_a_s_o_ms"])
+    no_opt = a1.get("profile_a_ro_no_opt_ms")
     rw = a1.get("profile_a_rw_occ_ms")
     std = a1["default_python_ms"]
     inp = a1["inproc_pretool_ms"]
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.35), gridspec_kw={"width_ratios": [1.55, 1.0]})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.8, 3.40), gridspec_kw={"width_ratios": [1.65, 1.0]})
     metrics = ["P50 (Med)", "P95", "P99"]
     x = np.arange(len(metrics))
     ro_vals = [float(ro["p50"]), float(ro["p95"]), float(ro["p99"])]
@@ -512,14 +515,28 @@ def build_fig1(out_dir: Path, bench: Dict[str, Any]) -> Path:
     flags_str = " ".join(a1.get("flags", ["-I", "-S", "-O"]))
     all_left = list(ro_vals + std_vals)
 
-    if isinstance(rw, dict):
+    if isinstance(rw, dict) and isinstance(no_opt, dict):
+        w = 0.20
+        no_opt_vals = [float(no_opt["p50"]), float(no_opt["p95"]), float(no_opt["p99"])]
+        rw_vals = [float(rw["p50"]), float(rw["p95"]), float(rw["p99"])]
+        all_left.extend(no_opt_vals + rw_vals)
+        b1 = ax1.bar(x - 1.5 * w, ro_vals, w, label=f"RO ({flags_str})", color=C_BLUE, edgecolor=C_DARK, lw=0.6)
+        b2 = ax1.bar(x - 0.5 * w, no_opt_vals, w, label="RO (-I -S)", color=C_SKY, edgecolor=C_DARK, lw=0.6)
+        b3 = ax1.bar(x + 0.5 * w, std_vals, w, label="Default python (RO)", color=C_ORANGE, edgecolor=C_DARK, lw=0.6)
+        b4 = ax1.bar(x + 1.5 * w, rw_vals, w, label=f"RW OCC/shell ({flags_str})", color=C_PURPLE, edgecolor=C_DARK, lw=0.6)
+        for bx, rec in ((x[0] - 1.5 * w, ro), (x[0] - 0.5 * w, no_opt), (x[0] + 0.5 * w, std), (x[0] + 1.5 * w, rw)):
+            lo = max(0.0, float(rec["p50"]) - float(rec.get("p25", rec["p50"])))
+            hi = max(0.0, float(rec.get("p75", rec["p50"])) - float(rec["p50"]))
+            ax1.errorbar([bx], [float(rec["p50"])], yerr=[[lo], [hi]], fmt="none", capsize=2.2, lw=0.85, ecolor=C_DARK)
+        bar_groups = (b1, b2, b3, b4)
+        pad_top = max(all_left) * 0.060
+    elif isinstance(rw, dict):
         w = 0.26
         rw_vals = [float(rw["p50"]), float(rw["p95"]), float(rw["p99"])]
         all_left.extend(rw_vals)
         b1 = ax1.bar(x - w, ro_vals, w, label=f"RO ({flags_str})", color=C_BLUE, edgecolor=C_DARK, lw=0.6)
         b2 = ax1.bar(x, std_vals, w, label="Default python (RO)", color=C_ORANGE, edgecolor=C_DARK, lw=0.6)
         b3 = ax1.bar(x + w, rw_vals, w, label=f"RW OCC/shell ({flags_str})", color=C_PURPLE, edgecolor=C_DARK, lw=0.6)
-        # Draw [Q1, Q3] quartile bars on P50 bars only (avoiding zero-height caps on P95/P99)
         for bx, rec in ((x[0] - w, ro), (x[0], std), (x[0] + w, rw)):
             lo = max(0.0, float(rec["p50"]) - float(rec.get("p25", rec["p50"])))
             hi = max(0.0, float(rec.get("p75", rec["p50"])) - float(rec["p50"]))
@@ -539,13 +556,13 @@ def build_fig1(out_dir: Path, bench: Dict[str, Any]) -> Path:
     warmup_n = a1.get("warmup_trials_discarded", 0)
     warmup_note = f", {warmup_n} warmup" if warmup_n else ""
     ax1.set_title(f"(a) Subprocess PreToolUse (n={a1['spawn_trials']}{warmup_note}; P50 [Q1, Q3])")
-    ax1.set_ylim(0, max(all_left) * 1.28)
-    ax1.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=6.9)
+    ax1.set_ylim(0, max(all_left) * 1.32)
+    ax1.legend(loc="upper left", ncol=2 if len(bar_groups) == 4 else 1, frameon=True, framealpha=0.92, fontsize=6.4)
     for bars in bar_groups:
         for idx_b, bar in enumerate(bars):
             h = bar.get_height()
             y_lbl = h + (pad_top if idx_b == 0 else max(all_left) * 0.022)
-            ax1.text(bar.get_x() + bar.get_width() / 2, y_lbl, f"{h:.1f}", ha="center", va="bottom", fontsize=6.8)
+            ax1.text(bar.get_x() + bar.get_width() / 2, y_lbl, f"{h:.1f}", ha="center", va="bottom", fontsize=6.2 if len(bar_groups) == 4 else 6.8)
     _assert_unclipped(ax1, all_left, "fig1a")
 
     inp_vals = [float(inp["p50"]), float(inp["p95"]), float(inp["p99"])]
@@ -586,19 +603,23 @@ def build_fig2(out_dir: Path, bench: Dict[str, Any]) -> Path:
     cold_meds = [float(r["cold_init_occ_wall_ms"]["median"]) for r in rows] if has_cold else []
     cold_lo = [max(0.0, m - float(r["cold_init_occ_wall_ms"]["p25"])) for r, m in zip(rows, cold_meds)] if has_cold else []
     cold_hi = [max(0.0, float(r["cold_init_occ_wall_ms"]["p75"]) - m) for r, m in zip(rows, cold_meds)] if has_cold else []
+    has_oslock = all(isinstance(r.get("os_filelock_wall_ms"), dict) for r in rows)
+    oslock_meds = [float(r["os_filelock_wall_ms"]["median"]) for r in rows] if has_oslock else []
+    oslock_lo = [max(0.0, m - float(r["os_filelock_wall_ms"]["p25"])) for r, m in zip(rows, oslock_meds)] if has_oslock else []
+    oslock_hi = [max(0.0, float(r["os_filelock_wall_ms"]["p75"]) - m) for r, m in zip(rows, oslock_meds)] if has_oslock else []
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.55))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.60))
     x = np.arange(len(ws))
     w = 0.28
-    b_un = ax1.bar(x - w, lost, w, color=C_ORANGE, edgecolor=C_DARK, lw=0.6, label=f"Unguarded RMW Lost ({sum(lost)})")
-    ax1.bar(x, sb, w, color=C_BLUE, edgecolor=C_DARK, lw=0.6, label="conv-mesh OCC Split-Brain (0)")
+    b_un = ax1.bar(x - w, lost, w, color=C_ORANGE, edgecolor=C_DARK, lw=0.6, label=f"Saturated Unguarded RMW ({sum(lost)})")
+    ax1.bar(x, sb, w, color=C_BLUE, edgecolor=C_DARK, lw=0.6, label="conv-mesh OCC / OS Lock (0)")
     ax1.bar(x + w, dr, w, color=C_GREEN, edgecolor=C_DARK, lw=0.6, label="conv-mesh Drain Violations (0)")
     ax1.set_xticks(x)
     ax1.set_xticklabels([f"N={n}" for n in ws])
     ax1.set_ylabel("Integrity Violations (Count)")
     ax1.set_title(f"(a) Spawned Process Safety (N=2{EN_DASH}32, {waves} waves/N)")
     ax1.set_ylim(0, max(lost + [1]) * 1.24)
-    ax1.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=6.9)
+    ax1.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=6.7)
     for bar in b_un:
         h = bar.get_height()
         ax1.text(bar.get_x() + bar.get_width() / 2, h + max(lost) * 0.02, f"{int(h)}", ha="center", va="bottom", fontsize=7.2)
@@ -611,14 +632,18 @@ def build_fig2(out_dir: Path, bench: Dict[str, Any]) -> Path:
         ax2.errorbar(ws, cold_meds, yerr=[cold_lo, cold_hi], marker="s", linestyle="--", capsize=2.8, color=C_ORANGE,
                      lw=1.5, markersize=4.6, label=f"Cold-Init SQLite (med & Q1{EN_DASH}Q3)")
         ys_right.extend(m + hi for m, hi in zip(cold_meds, cold_hi))
+    if has_oslock:
+        ax2.errorbar(ws, oslock_meds, yerr=[oslock_lo, oslock_hi], marker="^", linestyle=":", capsize=2.6, color=C_GREEN,
+                     lw=1.5, markersize=4.6, label="OS File-Lock Baseline (0 lost)")
+        ys_right.extend(m + hi for m, hi in zip(oslock_meds, oslock_hi))
     ax2.set_xscale("log", base=2)
     ax2.set_xlabel("Spawned Concurrent Agent Processes (N, log2 scale)")
     ax2.set_ylabel(f"Wave Wall Time (ms, Med & Q1{EN_DASH}Q3)")
-    ax2.set_title("(b) Multiprocess OCC Scaling & Merge Summary")
+    ax2.set_title("(b) Multiprocess OCC vs. OS File-Lock Scaling")
     ax2.set_xticks(ws)
     ax2.set_xticklabels([str(n) for n in ws])
-    ax2.set_ylim(0, max(ys_right) * 1.38)
-    ax2.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=6.8)
+    ax2.set_ylim(0, max(ys_right) * 1.48)
+    ax2.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=6.5)
     expected_merges = int(mq.get("total_expected_merges", mq["parallel_worktrees"]))
     mq_waves = int(mq.get("waves", 1))
     reap_n = int(reap.get("reap_n", 1))
@@ -629,11 +654,11 @@ def build_fig2(out_dir: Path, bench: Dict[str, Any]) -> Path:
     )
     ax2.text(
         0.04,
-        0.54,
+        0.46,
         note,
         transform=ax2.transAxes,
-        fontsize=6.7,
-        bbox=dict(boxstyle="round,pad=0.32", fc=C_BG_GREEN, ec=C_GREEN, lw=0.8),
+        fontsize=6.5,
+        bbox=dict(boxstyle="round,pad=0.30", fc=C_BG_GREEN, ec=C_GREEN, lw=0.8),
     )
     _assert_unclipped(ax2, ys_right, "fig2b")
 
@@ -707,16 +732,16 @@ def build_fig4(out_dir: Path, bench: Dict[str, Any]) -> Path:
     ctrl_pct = float(a4["unguarded_containment_pct"])
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.4, 3.2), gridspec_kw={"width_ratios": [1.0, 1.25]})
-    vals = [pct, ctrl_pct]
+    vals = [float(blocked), float(ctrl_blocked)]
     b1 = ax1.bar([0, 1], vals, 0.48, color=[C_GREEN, C_ORANGE], edgecolor=C_DARK, lw=0.6)
     ax1.set_xticks([0, 1])
     ax1.set_xticklabels(["conv-mesh\n(TAINTED_RECOVERY)", "Executed Control\n(NeutralHealthProvider)"])
-    ax1.set_ylabel("Cascading Jobs Blocked (%)")
-    ax1.set_title(f"(a) Fault-Injection Containment ({blocked}/{n_sub} vs {ctrl_blocked}/{n_sub})")
-    ax1.set_ylim(0, 118)
-    for bar, lbl in zip(b1, [f"{blocked}/{n_sub} ({pct:.0f}%)", f"{ctrl_blocked}/{n_sub} ({ctrl_pct:.0f}%)"]):
+    ax1.set_ylabel(f"Queued Workers Blocked (of {n_sub})")
+    ax1.set_title(f"(a) Functional Fault-Injection Check ({blocked}/{n_sub} vs {ctrl_blocked}/{n_sub})")
+    ax1.set_ylim(0, max(float(n_sub), 1.0) * 1.25)
+    for bar, lbl in zip(b1, [f"{blocked}/{n_sub} blocked", f"{ctrl_blocked}/{n_sub} blocked"]):
         h = bar.get_height()
-        ax1.text(bar.get_x() + bar.get_width() / 2, h + 3.0, lbl, ha="center", va="bottom", fontsize=7.4, fontweight="bold")
+        ax1.text(bar.get_x() + bar.get_width() / 2, h + max(float(n_sub), 1.0) * 0.035, lbl, ha="center", va="bottom", fontsize=7.4, fontweight="bold")
     _assert_unclipped(ax1, vals, "fig4a")
 
     ax2.set_xlim(0, 1)
@@ -751,6 +776,12 @@ def main() -> int:
     _configure_style()
     bench = json.loads(BENCH_PATH.read_text(encoding="utf-8"))
     z3_rep = json.loads(Z3_PATH.read_text(encoding="utf-8"))
+    tm_rep = json.loads(TM_PATH.read_text(encoding="utf-8")) if TM_PATH.is_file() else {}
+    w_s = int((tm_rep.get("windows_live_trace") or {}).get("checked_steps", 32))
+    l_s = int((tm_rep.get("linux_nats_live_trace") or {}).get("checked_steps", 32))
+    ck = int((tm_rep.get("windows_live_trace") or {}).get("expect_state_checkpoints", 16))
+    nt = len(tm_rep.get("negative_tamper_checks") or [])
+    tm_label = f"{w_s}+{l_s} Steps ({ck} Ckpt);\n{nt}/{nt} Tamper Rej. (328 LOC)"
     ax_src = _strip_lean_comments(AXIOM_PATH.read_text(encoding="utf-8"))
     m_block = re.search(r"def\s+auditedDecls\s*:\s*List\s+Name\s*:=\s*\[(.*?)\]", ax_src, re.S)
     _require(m_block is not None, "Missing auditedDecls in AxiomCheck.lean")
@@ -766,7 +797,7 @@ def main() -> int:
     _require(bool(z3_rep.get("ok")), "z3_crosscheck_report.json ok != true")
 
     written = [
-        build_fig0(out_dir, decl_count, source_thms, domain_loc, int(z3_rep["audit_count"]), str(z3_rep["z3_version"])),
+        build_fig0(out_dir, decl_count, source_thms, domain_loc, int(z3_rep["audit_count"]), str(z3_rep["z3_version"]), tm_label),
         build_fig1(out_dir, bench),
         build_fig2(out_dir, bench),
         build_fig3(out_dir, bench),

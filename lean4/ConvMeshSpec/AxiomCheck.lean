@@ -10,8 +10,8 @@ Elaboration FAILS with a hard error if:
   1. `auditedDecls` contains any duplicate entry, missing declaration, or entry
      that is not an owned `.thmInfo` inside `ConvMeshSpec.*`.
   2. ANY constant in `ConvMeshSpec.*` or in the current root module (including
-     inside `ConvMeshSpec.AxiomAudit` or `_aux_*` namespaces) is `.axiomInfo`
-     or `.opaqueInfo`.
+     inside `ConvMeshSpec.AxiomAudit` or `_aux_*` namespaces) is `.axiomInfo`,
+     `.opaqueInfo`, `unsafe`, `@[implemented_by]`, or `@[extern]`.
   3. ANY theorem, lemma, private helper, definition, inductive, constructor, or
      recursor depends on any foundation outside `{propext, Classical.choice, Quot.sound}`.
      Only root-module `.defnInfo` helpers in `ConvMeshSpec.AxiomAudit` or `_aux_*`
@@ -135,6 +135,12 @@ elab "#verify_standard_axioms" : command => do
       | .opaqueInfo _ =>
         throwError "AUDIT FAILED: opaque constant '{name}' declared inside ConvMeshSpec or root module"
       | _ => pure ()
+      if cinfo.isUnsafe then
+        throwError "AUDIT FAILED: unsafe declaration '{name}' declared inside ConvMeshSpec or root module"
+      if (Lean.Compiler.getImplementedBy? env name).isSome then
+        throwError "AUDIT FAILED: @[implemented_by] override on '{name}' declared inside ConvMeshSpec or root module"
+      if Lean.isExtern env name then
+        throwError "AUDIT FAILED: @[extern] override on '{name}' declared inside ConvMeshSpec or root module"
       if !isAuditHarnessHelper env name cinfo then
         match cinfo with
         | .thmInfo _ =>

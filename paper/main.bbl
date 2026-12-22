@@ -1,4 +1,4 @@
-\begin{thebibliography}{43}
+\begin{thebibliography}{76}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
@@ -30,12 +30,72 @@ Hal Berenson, Phil Bernstein, Jim Gray, Jim Melton, Elizabeth O'Neil, and
   on Management of Data (SIGMOD)}, pages 1--10, New York, NY, USA, 1995. ACM.
 \newblock \doi{10.1145/223784.223785}.
 
+\bibitem[Burns et~al.(2016)Burns, Grant, Oppenheimer, Brewer, and
+  Wilkes]{burns2016borgk8s}
+Brendan Burns, Brian Grant, David Oppenheimer, Eric Brewer, and John Wilkes.
+\newblock Borg, {Omega}, and {Kubernetes}.
+\newblock \emph{Communications of the ACM}, 59\penalty0 (5):\penalty0 50--57,
+  2016.
+\newblock \doi{10.1145/2890784}.
+
+\bibitem[Burrows(2006)]{burrows2006chubby}
+Mike Burrows.
+\newblock The {Chubby} lock service for loosely-coupled distributed systems.
+\newblock In \emph{Proceedings of the 7th USENIX Symposium on Operating Systems
+  Design and Implementation (OSDI)}, pages 335--350, Berkeley, CA, USA, 2006.
+  USENIX Association.
+
+\bibitem[Chajed et~al.(2019)Chajed, Tassarotti, Kaashoek, and
+  Zeldovich]{chajed2019perennial}
+Tej Chajed, Joseph Tassarotti, M.~Frans Kaashoek, and Nickolai Zeldovich.
+\newblock Verifying concurrent, crash-safe systems with {Perennial}.
+\newblock In \emph{Proceedings of the 27th ACM Symposium on Operating Systems
+  Principles (SOSP)}, pages 243--258, New York, NY, USA, 2019. ACM.
+\newblock \doi{10.1145/3341301.3359632}.
+
 \bibitem[Cho and Lee(2026)]{cho2026agentroom}
 Seonglae Cho and Donghyun Lee.
 \newblock {AgentRoom}: Concurrent multi-agent coding in a {CRDT}-backed shared
   workspace.
 \newblock NeurIPS 2026 (arXiv:2608.23740 [cs.AI]), 2026.
 \newblock URL \url{https://arxiv.org/abs/2608.23740}.
+
+\bibitem[Cirstea et~al.(2024)Cirstea, Kuppe, Loillier, and
+  Merz]{cirstea2024traceval}
+Horatiu Cirstea, Markus~Alexander Kuppe, Benjamin Loillier, and Stephan Merz.
+\newblock Validating traces of distributed programs against {TLA+}
+  specifications.
+\newblock In \emph{Formal Methods (FM 2024)}, volume 15280 of \emph{Lecture
+  Notes in Computer Science}, pages 126--143, Cham, 2024. Springer.
+\newblock \doi{10.1007/978-3-031-77382-2_8}.
+
+\bibitem[Corbett et~al.(2013)Corbett, Dean, Epstein, Fikes, Frost, Furman,
+  Ghemawat, Gubarev, Heiser, Hochschild, Hsieh, Kanthak, Kogan, Li, Lloyd,
+  Melnik, Mwaura, Nagle, Quinlan, Rao, Rolig, Saito, Szymaniak, Taylor, Wang,
+  and Woodford]{corbett2013spanner}
+James~C. Corbett, Jeffrey Dean, Michael Epstein, Andrew Fikes, Christopher
+  Frost, J.~J. Furman, Sanjay Ghemawat, Andrey Gubarev, Christopher Heiser,
+  Peter Hochschild, Wilson Hsieh, Sebastian Kanthak, Eugene Kogan, Hongyi Li,
+  Alexander Lloyd, Sergey Melnik, David Mwaura, David Nagle, Sean Quinlan,
+  Rajesh Rao, Lindsay Rolig, Yasushi Saito, Michal Szymaniak, Christopher
+  Taylor, Ruth Wang, and Dale Woodford.
+\newblock Spanner: {Google}'s globally distributed database.
+\newblock \emph{ACM Transactions on Computer Systems}, 31\penalty0
+  (3):\penalty0 1--22, 2013.
+\newblock \doi{10.1145/2491245}.
+
+\bibitem[Cutler et~al.(2024)Cutler, Disselkoen, Eline, He, Headley, Hicks,
+  Hietala, Ioannidis, Kastner, Mamat, McAdams, McCutchen, Rungta, Torlak, and
+  Wells]{cutler2024cedar}
+Joseph~W. Cutler, Craig Disselkoen, Aaron Eline, Shaobo He, Kyle Headley,
+  Michael Hicks, Kesha Hietala, Eleftherios Ioannidis, John Kastner, Anwar
+  Mamat, Darin McAdams, Matt McCutchen, Neha Rungta, Emina Torlak, and
+  Andrew~M. Wells.
+\newblock Cedar: A new language for expressive, fast, safe, and analyzable
+  authorization.
+\newblock \emph{Proceedings of the ACM on Programming Languages}, 8\penalty0
+  (OOPSLA1):\penalty0 670--697, 2024.
+\newblock \doi{10.1145/3649835}.
 
 \bibitem[de~Moura and Bj{\o}rner(2008)]{demoura2008z3}
 Leonardo de~Moura and Nikolaj Bj{\o}rner.
@@ -78,6 +138,14 @@ Abul Ehtesham, Aditi Singh, Gaurav~Kumar Gupta, and Saket Kumar.
 \newblock arXiv:2505.02279 [cs.AI], 2025.
 \newblock URL \url{https://arxiv.org/abs/2505.02279}.
 
+\bibitem[Feng et~al.(2026)Feng, Zhao, Kafle, P{\^i}rlea, Nesterov, Ahuja,
+  Arquint, and Sergey]{feng2026multimodal}
+Yueyang Feng, Qiyuan Zhao, Dipesh Kafle, George P{\^i}rlea, Vasilii Nesterov,
+  Riyaz Ahuja, Linard Arquint, and Ilya Sergey.
+\newblock Efficient multi-modal verification of distributed protocols.
+\newblock arXiv:2612.22330 [cs.PL], 2026.
+\newblock URL \url{https://arxiv.org/abs/2612.22330}.
+
 \bibitem[Garc{\'i}a-Molina and Salem(1987)]{garciamolina1987sagas}
 H{\'e}ctor Garc{\'i}a-Molina and Kenneth Salem.
 \newblock Sagas.
@@ -91,6 +159,13 @@ Jiayi Geng and Graham Neubig.
 \newblock Effective strategies for asynchronous software engineering agents.
 \newblock COLM 2026 (arXiv:2603.21489 [cs.CL]), 2026.
 \newblock URL \url{https://arxiv.org/abs/2603.21489}.
+
+\bibitem[Gilbert and Lynch(2002)]{gilbert2002cap}
+Seth Gilbert and Nancy Lynch.
+\newblock Brewer's conjecture and the feasibility of consistent, available,
+  partition-tolerant web services.
+\newblock \emph{ACM SIGACT News}, 33\penalty0 (2):\penalty0 51--59, 2002.
+\newblock \doi{10.1145/564585.564601}.
 
 \bibitem[Goguen and Meseguer(1982)]{goguen1982noninterference}
 Joseph~A. Goguen and Jos{\'e} Meseguer.
@@ -106,6 +181,29 @@ Cary Gray and David~R. Cheriton.
 \newblock In \emph{Proceedings of the Twelfth ACM Symposium on Operating
   Systems Principles (SOSP)}, pages 202--210, New York, NY, USA, 1989. ACM.
 \newblock \doi{10.1145/74850.74870}.
+
+\bibitem[Gray et~al.(1975)Gray, Lorie, and Putzolu]{gray1975granularity}
+J.~N. Gray, R.~A. Lorie, and G.~R. Putzolu.
+\newblock Granularity of locks in a shared data base.
+\newblock In \emph{Proceedings of the 1st International Conference on Very
+  Large Data Bases (VLDB)}, pages 428--451, New York, NY, USA, 1975. ACM.
+\newblock \doi{10.1145/1282480.1282513}.
+
+\bibitem[Hawblitzel et~al.(2015)Hawblitzel, Howell, Kapritsos, Lorch, Parno,
+  Roberts, Setty, and Zill]{hawblitzel2015ironfleet}
+Chris Hawblitzel, Jon Howell, Manos Kapritsos, Jacob~R. Lorch, Bryan Parno,
+  Michael~L. Roberts, Srinath Setty, and Brian Zill.
+\newblock {IronFleet}: Proving practical distributed systems correct.
+\newblock In \emph{Proceedings of the 25th Symposium on Operating Systems
+  Principles (SOSP)}, pages 1--17, New York, NY, USA, 2015. ACM.
+\newblock \doi{10.1145/2815400.2815428}.
+
+\bibitem[He and Yu(2026)]{he2026acac}
+Jun He and Deying Yu.
+\newblock Agent control as code: A declarative specification for cross-plane
+  agent governance.
+\newblock arXiv:2612.03493 [cs.AI], 2026.
+\newblock URL \url{https://arxiv.org/abs/2612.03493}.
 
 \bibitem[Herlihy and Wing(1990)]{herlihy1990linearizability}
 Maurice~P. Herlihy and Jeannette~M. Wing.
@@ -131,6 +229,28 @@ Eagl Huang.
 \newblock arXiv:2607.00041 [cs.SE], 2026.
 \newblock URL \url{https://arxiv.org/abs/2607.00041}.
 
+\bibitem[Hunt et~al.(2010)Hunt, Konar, Junqueira, and Reed]{hunt2010zookeeper}
+Patrick Hunt, Mahadev Konar, Flavio~P. Junqueira, and Benjamin~C. Reed.
+\newblock {ZooKeeper}: Wait-free coordination for internet-scale systems.
+\newblock In \emph{Proceedings of the 2010 USENIX Annual Technical Conference
+  (USENIX ATC)}, pages 145--158, Berkeley, CA, USA, 2010. USENIX Association.
+
+\bibitem[Ji(2025)]{ji2025manus}
+Yichao Ji.
+\newblock Context engineering for {AI} agents: Lessons from building {Manus}.
+\newblock Engineering blog post, Jul., 2025.
+\newblock URL
+  \url{https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus}.
+
+\bibitem[Jia et~al.(2026)Jia, Yang, Liu, Luo, Wu, Li, Chen, Xu, Ran, Peng, Yu,
+  and Chong]{jia2026marknow}
+Haoxuan Jia, Yingguang Yang, Yang Liu, Shang Luo, Chenhao Wu, Yangming Li,
+  Yancheng Chen, Kefu Xu, Congjing Ran, Hao Peng, Philip~S. Yu, and Bin Chong.
+\newblock Mark now, sweep later: Scheduling context edits under prefix caching
+  in {LLM} agents.
+\newblock arXiv:2612.28038 [cs.CL], 2026.
+\newblock URL \url{https://arxiv.org/abs/2612.28038}.
+
 \bibitem[Jimenez et~al.(2023)Jimenez, Yang, Wettig, Yao, Pei, Press, and
   Narasimhan]{jimenez2023swebench}
 Carlos~E. Jimenez, John Yang, Alexander Wettig, Shunyu Yao, Kexin Pei, Ofir
@@ -139,11 +259,18 @@ Carlos~E. Jimenez, John Yang, Alexander Wettig, Shunyu Yao, Kexin Pei, Ofir
 \newblock arXiv:2310.06770 [cs.CL], 2023.
 \newblock URL \url{https://arxiv.org/abs/2310.06770}.
 
+\bibitem[Jlassi et~al.(2026)Jlassi, Hasan, and Chehab]{jlassi2026crt}
+Maryem Jlassi, Hadi Hasan, and Ali Chehab.
+\newblock Deterministic conflict resolution for shared memory in multi-agent
+  {LLM} systems.
+\newblock arXiv:2611.41382 [cs.AI], 2026.
+\newblock URL \url{https://arxiv.org/abs/2611.41382}.
+
 \bibitem[Johnson(2026)]{johnson2026selfbounding}
 Camila~L. Johnson.
 \newblock Self-bounding fail-closed adaptive conformal inference as a
   token-bucket weakly-hard control barrier generator.
-\newblock Companion formalization (v1.1.0, Apache-2.0) and manuscript, 2026.
+\newblock Companion formalization (v1.1.1, Apache-2.0) and manuscript, 2026.
 \newblock URL \url{https://github.com/Camila-L-Johnson/SelfBoundingACICBF}.
 
 \bibitem[Khan(2026{\natexlab{a}})]{khan2026concurrency}
@@ -159,6 +286,20 @@ Sajjad Khan.
   state coordination.
 \newblock arXiv:2605.17076 [cs.LG], 2026{\natexlab{b}}.
 \newblock URL \url{https://arxiv.org/abs/2605.17076}.
+
+\bibitem[Kim(2026)]{kim2026tap}
+Minseo Kim.
+\newblock tap: A file-based protocol for heterogeneous {LLM} agent
+  collaboration.
+\newblock arXiv:2606.14445 [cs.SE], 2026.
+\newblock URL \url{https://arxiv.org/abs/2606.14445}.
+
+\bibitem[Kleppmann(2016)]{kleppmann2016fencing}
+Martin Kleppmann.
+\newblock How to do distributed locking.
+\newblock Technical article, Feb., 2016.
+\newblock URL
+  \url{https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html}.
 
 \bibitem[Kung and Robinson(1981)]{kung1981occ}
 H.~T. Kung and John~T. Robinson.
@@ -183,6 +324,13 @@ Leslie Lamport.
 \newblock \emph{Communications of the ACM}, 21\penalty0 (7):\penalty0 558--565,
   1978.
 \newblock \doi{10.1145/359545.359563}.
+
+\bibitem[Le et~al.(2025)Le, Thai, Manh, Nhat, and Bui]{le2025sweevo}
+Tue Le, Minh V.~T. Thai, Dung~Nguyen Manh, Huy~Phan Nhat, and Nghi D.~Q. Bui.
+\newblock {SWE-EVO}: Benchmarking coding agents in long-horizon software
+  evolution scenarios.
+\newblock arXiv:2512.18470 [cs.SE], 2025.
+\newblock URL \url{https://arxiv.org/abs/2512.18470}.
 
 \bibitem[Liu et~al.(2026)Liu, Chen, Xu, Jiang, and Dong]{liu2026storm}
 Mengyang Liu, Taozhi Chen, Zhenhua Xu, Xue Jiang, and Yihong Dong.
@@ -221,6 +369,14 @@ Bardia Mohammadi, Nearchos Potamitis, Lars~Henning Klein, Akhil Arora, and
 \newblock arXiv:2602.14849 [cs.LG], 2026.
 \newblock URL \url{https://arxiv.org/abs/2602.14849}.
 
+\bibitem[Mraz et~al.(2026)Mraz, {\c{S}}erban, Psarakis, Ozkan, and
+  Katsifodimos]{mraz2026footprints}
+Oto Mraz, Rares {\c{S}}erban, Kyriakos Psarakis, Burcu~Kulahcioglu Ozkan, and
+  Asterios Katsifodimos.
+\newblock Tracking state footprints: How agents can transact.
+\newblock arXiv:2610.03140 [cs.DB], 2026.
+\newblock URL \url{https://arxiv.org/abs/2610.03140}.
+
 \bibitem[Nikolaev(2026{\natexlab{a}})]{nikolaev2026claimplane}
 Maxim Nikolaev.
 \newblock Claim plane: Enforceable change intents and dynamic scope for
@@ -236,12 +392,28 @@ Maxim Nikolaev.
 \newblock arXiv:2608.00947 [cs.SE], 2026{\natexlab{b}}.
 \newblock URL \url{https://arxiv.org/abs/2608.00947}.
 
+\bibitem[Ongaro and Ousterhout(2014)]{ongaro2014raft}
+Diego Ongaro and John Ousterhout.
+\newblock In search of an understandable consensus algorithm.
+\newblock In \emph{Proceedings of the 2014 USENIX Annual Technical Conference
+  (USENIX ATC)}, pages 305--320, Berkeley, CA, USA, 2014. USENIX Association.
+
 \bibitem[Parakhin(2026)]{parakhin2026tokencoherence}
 Vladyslav Parakhin.
 \newblock Token coherence: Adapting {MESI} cache protocols to minimize
   synchronization overhead in multi-agent {LLM} systems.
 \newblock arXiv:2603.15183 [cs.DC], 2026.
 \newblock URL \url{https://arxiv.org/abs/2603.15183}.
+
+\bibitem[P{\^i}rlea et~al.(2025)P{\^i}rlea, Gladshtein, Kinsbruner, Zhao, and
+  Sergey]{pirlea2025veil}
+George P{\^i}rlea, Vladimir Gladshtein, Elad Kinsbruner, Qiyuan Zhao, and Ilya
+  Sergey.
+\newblock Veil: A framework for automated and interactive verification of
+  transition systems.
+\newblock In \emph{Computer Aided Verification (CAV 2025)}, Lecture Notes in
+  Computer Science, pages 26--41, Cham, 2025. Springer.
+\newblock \doi{10.1007/978-3-031-98682-6_2}.
 
 \bibitem[Pugachev(2025)]{pugachev2025codecrdt}
 Sergey Pugachev.
@@ -250,21 +422,54 @@ Sergey Pugachev.
 \newblock arXiv:2510.18893 [cs.DC], 2025.
 \newblock URL \url{https://arxiv.org/abs/2510.18893}.
 
-\bibitem[Qiu et~al.(2026)Qiu, Huang, Zhong, Fu, Yang, Tong, and
+\bibitem[Qian et~al.(2026)Qian, Fang, and Li]{qian2026mpac}
+Kaiyang Qian, Xinmin Fang, and Zhengxiong Li.
+\newblock {MPAC}: A multi-principal agent coordination protocol for
+  interoperable multi-agent collaboration.
+\newblock arXiv:2604.09744 [cs.MA], 2026.
+\newblock URL \url{https://arxiv.org/abs/2604.09744}.
+
+\bibitem[Qiu et~al.(2026)Qiu, Huang, Zhong, Fu, Yang, and
   Li]{qiu2026maservebench}
-Shengxuan Qiu, Haochen Huang, Shuzhang Zhong, Zizhuo Fu, Zebin Yang, Jianming
-  Tong, and Meng Li.
+Shengxuan Qiu, Haochen Huang, Shuzhang Zhong, Zizhuo Fu, Zebin Yang, and Meng
+  Li.
 \newblock {MAServeBench}: Benchmarking multi-agent {LLM} serving systems with
   hierarchical collaboration workloads.
 \newblock arXiv:2610.40293 [cs.MA], 2026.
 \newblock URL \url{https://arxiv.org/abs/2610.40293}.
 
-\bibitem[Thai et~al.(2025)Thai, Le, Manh, Phan, and Bui]{le2025sweevo}
-Minh V.~T. Thai, Tue Le, Dung~Nguyen Manh, Huy~Nhat Phan, and Nghi D.~Q. Bui.
-\newblock {SWE-EVO}: Benchmarking coding agents in long-horizon software
-  evolution scenarios.
-\newblock arXiv:2512.18470 [cs.SE], 2025.
-\newblock URL \url{https://arxiv.org/abs/2512.18470}.
+\bibitem[Sabelfeld and Myers(2004)]{sabelfeld2004delimited}
+Andrei Sabelfeld and Andrew~C. Myers.
+\newblock A model for delimited information release.
+\newblock In \emph{Software Security -- Theories and Systems (ISSS 2003)},
+  volume 3233 of \emph{Lecture Notes in Computer Science}, pages 174--191,
+  Berlin, Heidelberg, 2004. Springer.
+\newblock \doi{10.1007/978-3-540-37621-7_9}.
+
+\bibitem[Sang(2026)]{sang2026githarness}
+Hejian Sang.
+\newblock Everything is a commit: \texttt{git-harness}, a {Git}-native coding
+  agent harness.
+\newblock arXiv:2611.40368 [cs.SE], 2026.
+\newblock URL \url{https://arxiv.org/abs/2611.40368}.
+
+\bibitem[Sharma et~al.(2023)Sharma, Jung, Tassarotti, Kaashoek, and
+  Zeldovich]{sharma2023grove}
+Upamanyu Sharma, Ralf Jung, Joseph Tassarotti, M.~Frans Kaashoek, and Nickolai
+  Zeldovich.
+\newblock Grove: A separation-logic library for verifying distributed systems.
+\newblock In \emph{Proceedings of the 29th Symposium on Operating Systems
+  Principles (SOSP)}, pages 113--129, New York, NY, USA, 2023. ACM.
+\newblock \doi{10.1145/3600006.3613172}.
+
+\bibitem[Verma et~al.(2015)Verma, Pedrosa, Korupolu, Oppenheimer, Tune, and
+  Wilkes]{verma2015borg}
+Abhishek Verma, Luis Pedrosa, Madhukar Korupolu, David Oppenheimer, Eric Tune,
+  and John Wilkes.
+\newblock Large-scale cluster management at {Google} with {Borg}.
+\newblock In \emph{Proceedings of the Tenth European Conference on Computer
+  Systems (EuroSys)}, pages 1--17, New York, NY, USA, 2015. ACM.
+\newblock \doi{10.1145/2741948.2741964}.
 
 \bibitem[Wang et~al.(2026)Wang, Huang, Wang, Liu, Kong, and
   Zhang]{wang2026lean4agent}
@@ -288,6 +493,17 @@ Xingyao Wang, Boxuan Li, Yufan Song, Frank~F. Xu, Xiangru Tang, Mingchen Zhuge,
 \newblock arXiv:2407.16741 [cs.SE], 2024.
 \newblock URL \url{https://arxiv.org/abs/2407.16741}.
 
+\bibitem[Wilcox et~al.(2015)Wilcox, Woos, Panchekha, Tatlock, Wang, Ernst, and
+  Anderson]{wilcox2015verdi}
+James~R. Wilcox, Doug Woos, Pavel Panchekha, Zachary Tatlock, Xi~Wang,
+  Michael~D. Ernst, and Thomas Anderson.
+\newblock Verdi: A framework for implementing and formally verifying
+  distributed systems.
+\newblock In \emph{Proceedings of the 36th ACM SIGPLAN Conference on
+  Programming Language Design and Implementation (PLDI)}, pages 357--368, New
+  York, NY, USA, 2015. ACM.
+\newblock \doi{10.1145/2737924.2737958}.
+
 \bibitem[Wu et~al.(2023)Wu, Bansal, Zhang, Wu, Li, Zhu, Jiang, Zhang, Zhang,
   Liu, Awadallah, White, Burger, and Wang]{wu2023autogen}
 Qingyun Wu, Gagan Bansal, Jieyu Zhang, Yiran Wu, Beibin Li, Erkang Zhu,
@@ -297,6 +513,20 @@ Qingyun Wu, Gagan Bansal, Jieyu Zhang, Yiran Wu, Beibin Li, Erkang Zhu,
   conversation.
 \newblock arXiv:2308.08155 [cs.AI], 2023.
 \newblock URL \url{https://arxiv.org/abs/2308.08155}.
+
+\bibitem[Xiao(2026{\natexlab{a}})]{xiao2026gatefails}
+Xinhua Xiao.
+\newblock When the gate fails: Failure semantics and the limits of pre-tool
+  mediation in {AI} agents.
+\newblock arXiv:2612.16477 [cs.AI], 2026{\natexlab{a}}.
+\newblock URL \url{https://arxiv.org/abs/2612.16477}.
+
+\bibitem[Xiao(2026{\natexlab{b}})]{xiao2026guards}
+Xinhua Xiao.
+\newblock Who guards the guard? measuring and enforcing execution integrity of
+  {AI} coding-agent security controls.
+\newblock arXiv:2612.22175 [cs.CR], 2026{\natexlab{b}}.
+\newblock URL \url{https://arxiv.org/abs/2612.22175}.
 
 \bibitem[Xue et~al.(2026)Xue, Wang, Li, Mo, Sengupta, Garg, Ramanathan, and
   Kim]{xue2026aecp}
@@ -315,6 +545,29 @@ John Yang, Carlos~E. Jimenez, Alexander Wettig, Kilian Lieret, Shunyu Yao,
   engineering.
 \newblock arXiv:2405.15793 [cs.SE], 2024.
 \newblock URL \url{https://arxiv.org/abs/2405.15793}.
+
+\bibitem[Yang et~al.(2026)Yang, Li, Ji, Zhang, and Jiang]{yang2026concurrency}
+Xin Yang, Letian Li, Zimo Ji, Terry~Jingchen Zhang, and Wenyuan Jiang.
+\newblock Position: Multi-agent systems should prioritize concurrency control.
+\newblock arXiv:2608.18092 [cs.AI], 2026.
+\newblock URL \url{https://arxiv.org/abs/2608.18092}.
+
+\bibitem[Yoo et~al.(2003)Yoo, Jette, and Grondona]{yoo2003slurm}
+Andy~B. Yoo, Morris~A. Jette, and Mark Grondona.
+\newblock {SLURM}: Simple {Linux} utility for resource management.
+\newblock In \emph{Job Scheduling Strategies for Parallel Processing (JSSPP)},
+  volume 2862 of \emph{Lecture Notes in Computer Science}, pages 44--60,
+  Berlin, Heidelberg, 2003. Springer.
+\newblock \doi{10.1007/10968987_3}.
+
+\bibitem[Zhan et~al.(2026)Zhan, Forough, Zhang, Li, Ma, and
+  Haddadi]{zhan2026airlock}
+Zhonghao Zhan, Javad Forough, Yefan Zhang, Krinos Li, Xiao Ma, and Hamed
+  Haddadi.
+\newblock Airlock: Bounding the multi-agent blast radius via selective online
+  containment.
+\newblock arXiv:2611.06727 [cs.MA], 2026.
+\newblock URL \url{https://arxiv.org/abs/2611.06727}.
 
 \bibitem[Zhang(2026)]{zhang2026agentlibos}
 Yingqi Zhang.
@@ -340,6 +593,22 @@ Lianmin Zheng, Liangsheng Yin, Zhiqiang Xie, Chuyue Sun, Jeff Huang, Cody~Hao
   (NeurIPS)}, volume~37, pages 62557--62583, Red Hook, NY, USA, 2024. Curran
   Associates, Inc.
 \newblock \doi{10.52202/079017-2000}.
+
+\bibitem[Zhou et~al.(2026)Zhou, Zhou, Qiao, Long, Su, Xia, Zuo, Lin, Yu, Hu,
+  and Yang]{zhou2026rlcontrol}
+Zhenyuan Zhou, Ao~Zhou, Tong Qiao, Lingkun Long, Yang Su, Yunuo Xia, Maocheng
+  Zuo, Hao Lin, Chao Yu, Chunming Hu, and Jianlei Yang.
+\newblock Continuous formal verification of control planes in reinforcement
+  learning systems.
+\newblock arXiv:2612.20562 [cs.DC], 2026.
+\newblock URL \url{https://arxiv.org/abs/2612.20562}.
+
+\bibitem[Zhu and Wang(2026)]{zhu2026budget}
+Genliang Zhu and Chu Wang.
+\newblock Fault-tolerant budget conservation in distributed multi-agent
+  delegation.
+\newblock arXiv:2610.00349 [cs.AI], 2026.
+\newblock URL \url{https://arxiv.org/abs/2610.00349}.
 
 \bibitem[Zhu et~al.(2026)Zhu, Yang, Ding, and Qi]{zhu2026leaseguard}
 Junru Zhu, Yixin Yang, Xiaoqing Ding, and Ruoyu Qi.

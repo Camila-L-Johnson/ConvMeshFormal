@@ -1,6 +1,6 @@
 {
-  "title": "conv-mesh: Formally Verified, Zero-Dependency Concurrency Control for Heterogeneous Multi-Agent Coding Environments",
-  "description": "Companion formal verification suite (ConvMeshSpec v1.3.0 in zero-Mathlib Lean 4 v4.30.0: 8 domain modules, 7,516/7,688 LOC, 40 primary / 135 source theorems, native trace_monitor), 29 tri-query Z3 5.1.0 SMT audits (87 queries, k=4 BMC), cross-OS Windows/Linux + live NATS JetStream benchmark and trace_monitor diagnostics, static 40-node HTML5/SVG proof blueprint, and manuscript sources for conv-mesh v1.2.2.",
+  "title": "conv-mesh: Zero-PyPI Concurrency Control with a Mechanized Protocol Core and Trace-Validated Runtime for Heterogeneous Multi-Agent Coding Environments",
+  "description": "Companion formal verification suite (ConvMeshSpec v1.3.0 in zero-Mathlib Lean 4 v4.30.0: 8 domain modules, 7,516/7,694 LOC, 40 primary / 135 source theorems, native trace_monitor), 29 tri-query Z3 5.1.0 SMT audits (87 queries, k=4 BMC), cross-OS Windows/Linux + live NATS JetStream benchmark and trace_monitor diagnostics, static 40-node HTML5/SVG proof blueprint, and manuscript sources for conv-mesh v1.2.2.",
   "license": "Apache-2.0",
   "upload_type": "software",
   "version": "1.3.0",

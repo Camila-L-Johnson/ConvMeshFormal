@@ -1,6 +1,6 @@
 # Proof Walkthrough: Zero-Mathlib Lean 4 `ConvMeshSpec`
 
-This guide maps every audited declaration in `ConvMeshSpec` `v1.3.0` to a one-sentence plain-English guarantee for `conv-mesh v1.2.2` on `leanprover/lean4:v4.30.0` (zero Mathlib). The library spans `7,516` domain lines of code (LOC) across 8 modules plus `172` LOC in `AxiomCheck.lean` (`7,688` combined LOC; `135` source theorems), alongside `328` LOC in `TraceMonitorMain.lean` compiled to the native `trace_monitor` executable.
+This guide maps every audited declaration in `ConvMeshSpec` `v1.3.0` to a one-sentence plain-English guarantee for `conv-mesh v1.2.2` on `leanprover/lean4:v4.30.0` (zero Mathlib). The library spans `7,516` domain lines of code (LOC) across 8 modules plus `178` LOC in `AxiomCheck.lean` (`7,694` combined LOC; `135` source theorems), alongside `328` LOC in `TraceMonitorMain.lean` compiled to the native `trace_monitor` executable.
 
 ## 1. Plain-English Guide to the 8 Proof Modules (`40/40` Primary Declarations)
 
@@ -62,9 +62,9 @@ This guide maps every audited declaration in `ConvMeshSpec` `v1.3.0` to a one-se
 
 ## 2. Module-Provenance Axiom Audit, 29-Audit Z3 Cross-Checks & Live `trace_monitor`
 
-- **`AxiomCheck.lean` (`172` LOC):** Audits all `40/40` primary declarations plus `1,270` elaborated `.thmInfo`, `1,316` `.defnInfo`, and `81` `.recInfo` constants (alongside every `.inductInfo` and `.ctorInfo` constant) owned by `ConvMeshSpec` strictly within `[propext, Classical.choice, Quot.sound]`. `scripts/run_axiom_negative_tests.py` confirms `9/9` hostile injections fail with `AUDIT FAILED:` and a Lean `claim_drain` guard-removal mutation-kill breaks elaboration.
+- **`AxiomCheck.lean` (`178` LOC):** Audits all `40/40` primary declarations plus `1,270` elaborated `.thmInfo`, `1,316` `.defnInfo`, and `81` `.recInfo` constants (alongside every `.inductInfo` and `.ctorInfo` constant) owned by `ConvMeshSpec` strictly within `[propext, Classical.choice, Quot.sound]`, while also blocking `unsafe`, `@[implemented_by]`, and `@[extern]` overrides. `scripts/run_axiom_negative_tests.py` confirms `12/12` hostile injections fail with `AUDIT FAILED:` and a Lean `claim_drain` guard-removal mutation-kill breaks elaboration.
 - **`diagnostics/z3_smt_crosscheck.py` (`29/29` PASS):** Independently cross-checks all 35 domain theorems in Z3 `5.1.0` (`87` queries: `unsat` safety, reachable `sat` witness, and guard-removal `sat` counterexample, with up to `k=4` bounded model checking).
-- **`diagnostics/trace_monitor_report.json` (`PASS`):** Compiled Lean 4 `trace_monitor` certifies `31/31` live Windows SQLite steps (`25.528 ms`) and `31/31` live Linux/NATS steps (`20.956 ms`) safe while rejecting `2/2` tampered traces (`STEP_GUARD_VIOLATION` at steps `9` and `7`).
+- **`diagnostics/trace_monitor_report.json` (`PASS`):** Compiled Lean 4 `trace_monitor` validates `32/32` live Windows SQLite steps (`8.602 ms`, `16` live DB/Git `EXPECT_STATE` checkpoints) and `32/32` live Linux/NATS steps (`3.224 ms`, `16` live NATS KV/Git `EXPECT_STATE` checkpoints) safe while rejecting `3/3` tampered traces (`STEP_GUARD_VIOLATION` at steps `9` and `7`, plus `STATE_MISMATCH` at step `7`).
 
 ## 3. Verified Key References
 
@@ -77,7 +77,7 @@ This guide maps every audited declaration in `ConvMeshSpec` `v1.3.0` to a one-se
 7. H. T. Kung and J. T. Robinson, "On Optimistic Methods for Concurrency Control," ACM TODS, 6(2):213-226, 1981.
 8. C. Gray and D. R. Cheriton, "Leases: An Efficient Fault-Tolerant Mechanism for Distributed File Cache Consistency," ACM SOSP, pp. 202-210, 1989.
 9. M. P. Herlihy and J. M. Wing, "Linearizability: A Correctness Condition for Concurrent Objects," ACM TOPLAS, 12(3):463-492, 1990.
-10. J. A. Goguen and J. Meseguer, "Security Policies and Security Models," IEEE S&P, pp. 11-20, 1982.
+10. J. A. Goguen and J. Meseguer, "Security Policies and Security Models," IEEE S&P, pp. 11-20, 1982; A. Sabelfeld and A. C. Myers, "A Model for Delimited Information Release," ISSS 2003, LNCS 3233, pp. 174-191, 2004.
 11. L. de Moura and S. Ullrich, "The Lean 4 Theorem Prover and Programming Language," CADE 28, LNCS 12699, pp. 625-635, 2021.
 12. L. de Moura and N. Bjorner, "Z3: An Efficient SMT Solver," TACAS, LNCS 4963, pp. 337-340, 2008.
 13. M. Nikolaev, "Claim Plane: Enforceable Change Intents and Dynamic Scope for Parallel Coding Agents," arXiv:2607.21909, 2026.
