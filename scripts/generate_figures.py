@@ -333,7 +333,7 @@ def build_fig0(
         0.49,
         0.94,
         0.17,
-        "conv-mesh v1.2.2 Wire Adapter + Two-Tier Trust Boundary\nStdio MCP (11 tools) | Hooks (python -I -S -O) | Local A2A & AST | SHA-256 Pin",
+        "conv-mesh v1.2.2 Wire Adapter + Two-Tier Trust Boundary\nStdio MCP (11 tools) | Hooks (python -I -S) | Local A2A & AST | SHA-256 Pin",
         fc="#EEF3FB",
         ec=C_BLUE,
         fontsize=7.2,
